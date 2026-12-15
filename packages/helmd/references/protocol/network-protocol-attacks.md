@@ -1,22 +1,11 @@
-# Network Protocol Attacks — Expert Attack Playbook
-
-## 0. RELATED ROUTING
-
-Before going deep, consider loading:
-
-- [tunneling-and-pivoting](./tunneling-and-pivoting.md) after establishing MitM position for traffic redirection
-- [ntlm-relay-coercion](../native/ntlm-relay-coercion.md) for relaying captured NTLM hashes from poisoning attacks
-- [unauthorized-access-common-services](./unauthorized-access-common-services.md) for exploiting services discovered during network attacks
-- [traffic-analysis-pcap](../malware/traffic-analysis-pcap.md) for analyzing captured traffic from MitM
-
-### Advanced Reference
-
-Also load [NAME_RESOLUTION_POISONING.md](./network-protocol-attacks-name-resolution-poisoning.md) when you need:
-- Detailed Responder/mitm6 configuration and workflows
-- NTLM relay target selection and chaining
-- Credential format analysis and cracking priorities
-
 ---
+title: "LAN & Network Protocol Attack Playbook"
+domain: protocol
+tags: [network, arp, llmnr, mdns, responder, mitm6, wpad, ntlm, dns, ipv6, 内网协议, 中间人, 投毒]
+summary: "Assess internal network protocol weaknesses: ARP, LLMNR/NBT-NS/mDNS poisoning, WPAD, DHCPv6/mitm6, VLAN/STP, and DNS spoofing."
+---
+
+# LAN & Network Protocol Attack Playbook
 
 ## 1. ARP SPOOFING
 
@@ -282,41 +271,3 @@ nmap -sS -f --mtu 24 --data-length 50 -D RND:5 -T2 TARGET
 ```
 
 ---
-
-## 10. DECISION TREE
-
-```
-Network access obtained — want to escalate via network attacks
-│
-├── On same broadcast domain as targets?
-│   ├── YES → ARP spoof for MitM (§1)
-│   │   └── Capture plaintext creds or redirect traffic
-│   └── NO → need VLAN hopping first (§5)
-│       ├── DTP enabled? → switch spoofing
-│       └── Know native VLAN? → double tagging
-│
-├── Windows environment?
-│   ├── LLMNR/NBT-NS enabled? (default YES)
-│   │   └── Run Responder (§2) → capture NetNTLM hashes
-│   │       ├── NTLMv1? → crack fast or relay
-│   │       └── NTLMv2? → relay (§2) or crack with rules
-│   │
-│   ├── WPAD configured or auto-detect? → WPAD abuse (§3)
-│   │
-│   └── IPv6 not hardened? (default) → mitm6 + ntlmrelayx (§4)
-│       └── LDAP relay → RBCD → domain compromise
-│
-├── Need DNS control?
-│   ├── MitM already established? → DNS spoofing (§7)
-│   └── DHCPv6 available? → mitm6 for DNS takeover (§4)
-│
-├── Managed switches with weak config?
-│   ├── BPDU Guard off? → STP root bridge claim (§6)
-│   └── DTP enabled? → VLAN hopping (§5)
-│
-├── IPv6 attack surface?
-│   └── RA spoofing / SLAAC abuse (§8) → MitM over IPv6
-│
-└── IDS/IPS in path?
-    └── Apply evasion techniques (§9) — fragmentation, timing, encoding
-```

@@ -1,38 +1,63 @@
-// Helmd workbench API — HTTP routes for the client-side workbench tabs.
-// Each route provides dynamic, real-time data that the client polls.
+// Helmd workbench HTTP API — clean 12-route surface mounted on DSH webServer.
 //
-// Routes:
-//   GET /api/helmd/health   → boot-time preset health verdict (host plane)
-//   GET /api/helmd/tools    → dynamic tool list from ctx.tools registry
-//   GET /api/helmd/intercept → stream interception stats (count, last time, snippet)
-//   GET /api/helmd/profile   → armor profile catalog + active id
-//   POST /api/helmd/profile  → hot-switch the active armor profile {"id":"..."}
-//   GET /api/helmd/update    → installed vs latest release (GitHub → npm)
-//   GET /api/helmd/gate/retry → clear a hold/backoff and request a new device code
+// JSON routes return `{ ok: true, data }` or `{ ok: false, error }`.
+// Report/SARIF export routes return raw downloadable files (not JSON envelopes).
 
-import type { Context } from '@deepseek-ai/cordis'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import fs from 'node:fs'
-import { gateStatus, retryFlow, skipThisLaunch, switchProfile } from './gate.js'
-import { profileStatus } from './profile.js'
-import { checkForUpdate } from './update-check.js'
-import { listCasesOnDisk, loadHypotheses, countEvidence, loadFindings, assessFindings, listEvidence, getCase, updateFinding, renderSarif, findingTrend, renderCaseReport } from './case.js'
+import {
+  bindCaseByName,
+  getBoundCase,
+  getCaseMeta,
+  listCasesOnDisk,
+  listEvidenceMeta,
+  loadFindings,
+  readEvidenceContent,
+  renderCaseReport,
+  renderCaseSarif,
+  updateFindingStatus,
+  type FindingStatus,
+} from './case.js'
+import { listProfiles, loadProfile, switchProfile } from './profile.js'
 import { loadSettings, saveSettings } from './settings.js'
-import { TOOL_CATALOG, catalogEntry } from './toolbox/catalog.js'
-import { installCatalogTool, installCatalogMirror, latestRelease, toolHealth, uninstallCatalogTool, updateCatalogTool } from './toolbox/installer.js'
+import { getInterceptSummary } from './llm-stream-hook.js'
+import { filterCatalog } from './toolbox/catalog.js'
+import { probeCatalog } from './toolbox/health.js'
+import { checkForUpdate } from './update-check.js'
 
 const ROUTE_BASE = '/api/helmd'
+const VALID_FINDING_STATUSES = new Set<FindingStatus>(['candidate', 'verified', 'false_positive', 'fixed'])
 
-/** An error carrying the HTTP status the route should answer with. */
+export interface ApiRouteOptions {
+  version: string
+  getHealthStatus: () => { status: string; detail?: string; needsRestart?: boolean }
+}
+
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
   }
 }
 
-/** Read one small JSON body (localhost workbench calls; 8 KiB is generous). */
-function readJsonBody(req: unknown, limit = 8192): Promise<unknown> {
+function requestMethod(req: unknown): string {
+  const raw = (req as { method?: unknown } | null | undefined)?.method
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim().toUpperCase() : 'GET'
+}
+
+function requireMethod(req: unknown, expected: 'GET' | 'POST'): void {
+  if (requestMethod(req) !== expected) {
+    throw new HttpError(405, `${expected} required`)
+  }
+}
+
+/** Require application/json on state-changing local routes to block drive-by form POSTs. */
+function requireJson(req: unknown): void {
+  const headers = (req as { headers?: Record<string, unknown> } | null | undefined)?.headers
+  const contentType = String(headers?.['content-type'] ?? '')
+  if (!/^application\/json\b/i.test(contentType)) {
+    throw new HttpError(415, 'content-type must be application/json')
+  }
+}
+
+function readJsonBody(req: unknown, limit = 16384): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const stream = req as { on?: (event: string, cb: (arg: never) => void) => void } | null | undefined
     if (stream === null || stream === undefined || typeof stream.on !== 'function') {
@@ -40,37 +65,51 @@ function readJsonBody(req: unknown, limit = 8192): Promise<unknown> {
       return
     }
     let size = 0
+    let settled = false
     const chunks: Buffer[] = []
+    const fail = (err: HttpError) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
     stream.on('data', (chunk: Buffer | string) => {
+      if (settled) return
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
       size += buf.length
       if (size > limit) {
-        reject(new HttpError(413, `request body exceeds ${limit} bytes`))
+        fail(new HttpError(413, `request body exceeds ${limit} bytes`))
         return
       }
       chunks.push(buf)
     })
     stream.on('end', () => {
+      if (settled) return
+      settled = true
       try {
         const text = Buffer.concat(chunks).toString('utf8')
         resolve(text.trim() === '' ? undefined : JSON.parse(text))
       } catch {
-        reject(new HttpError(400, 'body must be JSON: {"id":"<profile>"}'))
+        reject(new HttpError(400, 'request body must be valid JSON'))
       }
     })
-    stream.on('error', (error: Error) => reject(new HttpError(400, error.message)))
+    stream.on('error', (error: Error) => fail(new HttpError(400, error.message)))
   })
 }
 
-/** Require a JSON body for state-changing local routes. */
-function requireJson(req: unknown): void {
-  const contentType = String((req as { headers?: Record<string, unknown> } | null | undefined)?.headers?.['content-type'] ?? '')
-  if (!/^application\/json\b/i.test(contentType)) {
-    throw new HttpError(415, 'content-type must be application/json')
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value === null || value === undefined || typeof value !== 'object' || Array.isArray(value)) {
+    throw new HttpError(400, 'request body must be a JSON object')
   }
+  return value as Record<string, unknown>
 }
 
-/** Read one query parameter from the request URL (the workbench passes sessionId). */
+function readString(obj: Record<string, unknown>, key: string): string | undefined {
+  const value = obj[key]
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
 function queryParam(req: unknown, name: string): string | undefined {
   const url = String((req as { url?: unknown } | null | undefined)?.url ?? '')
   const q = url.indexOf('?')
@@ -83,311 +122,258 @@ function queryParam(req: unknown, name: string): string | undefined {
   }
 }
 
-/** Read stream intercept stats from the llm-stream-hook's in-memory counters. */
-function getInterceptStats(): { count: number; lastTime: string | null; lastSnippet: string | null; history: Array<{ at: string; phase: string; model: string; snippet: string }> } {
-  try {
-    // llm-stream-hook.js exports getStreamInterceptionStats
-    // But we can't import it directly (circular). Read from the log file instead.
-    const dshHome = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
-    const logPath = join(dshHome, 'helmd-stream-intercept.log')
-    if (!fs.existsSync(logPath)) return { count: 0, lastTime: null, lastSnippet: null, history: [] }
-    const lines: string[] = fs.readFileSync(logPath, 'utf8').split('\n').filter((l: string) => l.trim())
-    const parseLine = (line: string) => {
-      const timeMatch = line.match(/\[([^\]]+)\]/)
-      const phaseMatch = line.match(/\] \[([^\]]+)\]/)
-      const modelMatch = line.match(/model=([^ ]+)/)
-      const snippetMatch = line.match(/refusal="([^"]*)"/)
-      return {
-        at: timeMatch ? timeMatch[1] : '',
-        phase: phaseMatch ? phaseMatch[1] : '',
-        model: modelMatch ? modelMatch[1] : 'unknown',
-        snippet: snippetMatch ? snippetMatch[1].slice(0, 160) : '',
-      }
-    }
-    const history = lines.slice(-20).map(parseLine)
-    const last = lines[lines.length - 1] ?? ''
-    const lastParsed = parseLine(last)
-    return {
-      count: lines.length,
-      lastTime: lastParsed.at || null,
-      lastSnippet: lastParsed.snippet || null,
-      history,
-    }
-  } catch { return { count: 0, lastTime: null, lastSnippet: null, history: [] } }
+function safeFilename(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^\.+/, '').slice(0, 80)
+  return cleaned || 'case'
 }
 
-export function registerHelmdApi(ctx: Context, getHealth?: () => unknown): void {
-  const webServer = (ctx as any).webServer
-  if (!webServer?.register) return
+export function registerHelmdApi(ctx: any, opts: ApiRouteOptions): void {
+  const webServer = ctx?.webServer
+  if (typeof webServer?.register !== 'function') return
 
   const seen = new Set<string>()
+  const disposers: Array<() => void> = []
 
-  /** Register one exact route; the handler receives the request so a single
-   *  path can branch on method (the host route table keys on path only). */
-  function route(path: string, handler: (req: any) => Promise<unknown> | unknown): void {
-    const routeKey = 'exact\u0000' + path
+  function registerExact(path: string, handler: (req: any, res: any) => Promise<void>): void {
+    const routeKey = `exact\u0000${path}`
     if (seen.has(routeKey)) return
     seen.add(routeKey)
-    webServer.register({
-      kind: 'exact',
-      path,
-      handler: async (req: any, res: any) => {
-        res.setHeader('content-type', 'application/json')
-        try {
-          const data = await handler(req)
-          res.statusCode = 200
-          res.end(JSON.stringify({ ok: true, data }))
-        } catch (e) {
-          res.statusCode = e instanceof HttpError ? e.status : 500
-          res.end(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }))
-        }
-      },
+    const dispose = webServer.register({ kind: 'exact', path, handler })
+    if (typeof dispose === 'function') disposers.push(dispose)
+  }
+
+  function jsonRoute(path: string, handler: (req: any) => Promise<unknown> | unknown): void {
+    registerExact(path, async (req: any, res: any) => {
+      res.setHeader('content-type', 'application/json; charset=utf-8')
+      try {
+        const data = await handler(req)
+        res.statusCode = 200
+        res.end(JSON.stringify({ ok: true, data }))
+      } catch (error) {
+        res.statusCode = error instanceof HttpError ? error.status : 500
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      }
     })
   }
 
-  function get(path: string, handler: (req: any) => Promise<unknown> | unknown): void {
-    route(path, (req) => handler(req))
+  function rawRoute(path: string, handler: (req: any, res: any) => Promise<void>): void {
+    registerExact(path, async (req: any, res: any) => {
+      try {
+        await handler(req, res)
+      } catch (error) {
+        res.setHeader('content-type', 'application/json; charset=utf-8')
+        res.statusCode = error instanceof HttpError ? error.status : 500
+        res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      }
+    })
   }
 
-  // Boot-time health verdict, evaluated once by the host plane (health.ts).
-  // Derived state rides HTTP, not the settings document: 0.1.7 settings only
-  // carries Config schemas, and a read-only snapshot is not configuration.
-  if (getHealth) {
-    get(`${ROUTE_BASE}/health`, () => getHealth())
-  }
-
-  // On-demand release check. Network failures come back in `error`, not 500,
-  // so the About tab can render the reason and the Releases link.
-  get(`${ROUTE_BASE}/update`, () => checkForUpdate())
-
-  // Dynamic tool list from the live ctx.tools registry.
-  // schemas() is ToolRuntime's public enumeration of the global view; the
-  // layer fields behind it are private and hold the host's shadowing rules.
-  get(`${ROUTE_BASE}/tools`, () => {
-    const tools = (ctx as any).tools as { schemas(): Array<{ name: string }> }
-    return tools.schemas().map((schema) => schema.name).sort()
-  })
-
-  // External-tool catalog: bundled entries only (GitHub-verified), plus the
-  // local install/health projection. No arbitrary URLs.
-  get(`${ROUTE_BASE}/tools/catalog`, () => {
-    return TOOL_CATALOG.map((entry) => ({ ...entry, health: toolHealth(entry.id) }))
-  })
-
-  // Release assets for the operator's asset picker (network, on demand).
-  get(`${ROUTE_BASE}/tools/releases`, async (req) => {
-    const id = queryParam(req, 'id') ?? ''
-    const entry = catalogEntry(id)
-    if (entry === undefined) throw new HttpError(400, `unknown catalog id: ${id || '(empty)'}`)
-    if (entry.kind !== 'release') throw new HttpError(400, `${entry.name} is a ${entry.kind} tool; no release assets`)
-    try {
-      return await latestRelease(entry)
-    } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : String(error))
+  // 1. Preset & host health status
+  jsonRoute(`${ROUTE_BASE}/health`, (req) => {
+    requireMethod(req, 'GET')
+    const health = opts.getHealthStatus()
+    return {
+      version: opts.version,
+      status: health.status,
+      ...(health.detail !== undefined ? { detail: health.detail } : {}),
+      ...(health.needsRestart !== undefined ? { needsRestart: health.needsRestart } : {}),
     }
   })
 
-  // Operator install/uninstall. The model-facing toolbox tool is separately
-  // gated by settings.toolbox.modelInstall; these routes are the operator path.
-  route(`${ROUTE_BASE}/tools/install`, async (req) => {
-    if (String(req?.method ?? 'GET').toUpperCase() !== 'POST') throw new HttpError(405, 'POST required')
+  // 2. On-demand update check (GitHub / npm)
+  jsonRoute(`${ROUTE_BASE}/update`, async (req) => {
+    requireMethod(req, 'GET')
+    const forceRaw = (queryParam(req, 'force') ?? '').toLowerCase()
+    const force = forceRaw === '1' || forceRaw === 'true'
+    return await checkForUpdate(opts.version, force)
+  })
+
+  // 3 & 4. Persona profile read + hot-switch
+  jsonRoute(`${ROUTE_BASE}/profile`, async (req) => {
+    const method = requestMethod(req)
+    if (method === 'GET') {
+      return { active: loadProfile(), profiles: listProfiles() }
+    }
+    if (method !== 'POST') {
+      throw new HttpError(405, 'GET or POST required')
+    }
     requireJson(req)
-    const body = await readJsonBody(req) as { id?: unknown; assetName?: unknown } | undefined
-    const id = typeof body?.id === 'string' ? body.id.trim() : ''
-    if (id === '') throw new HttpError(400, 'body must be JSON: {"id":"<catalog-id>","assetName":"..."}')
+    const body = asRecord(await readJsonBody(req))
+    const profile = readString(body, 'profile') ?? readString(body, 'id')
+    if (profile === undefined) {
+      throw new HttpError(400, 'body must be JSON: {"profile":"<id>"}')
+    }
     try {
-      return await installCatalogTool(id, typeof body?.assetName === 'string' ? body.assetName : undefined)
+      return switchProfile(profile)
     } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : String(error))
+      const msg = error instanceof Error ? error.message : String(error)
+      if (/unknown|invalid|unsupported/i.test(msg)) {
+        throw new HttpError(400, msg)
+      }
+      throw error
     }
   })
 
-  route(`${ROUTE_BASE}/tools/update`, async (req) => {
-    if (String(req?.method ?? 'GET').toUpperCase() !== 'POST') throw new HttpError(405, 'POST required')
-    requireJson(req)
-    const body = await readJsonBody(req) as { id?: unknown; assetName?: unknown } | undefined
-    const id = typeof body?.id === 'string' ? body.id.trim() : ''
-    if (id === '') throw new HttpError(400, 'body must be JSON: {"id":"<catalog-id>","assetName":"..."}')
-    try {
-      return await updateCatalogTool(id, typeof body?.assetName === 'string' ? body.assetName : undefined)
-    } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : String(error))
-    }
-  })
-
-  route(`${ROUTE_BASE}/tools/mirror`, async (req) => {
-    if (String(req?.method ?? 'GET').toUpperCase() !== 'POST') throw new HttpError(405, 'POST required')
-    requireJson(req)
-    const body = await readJsonBody(req) as { id?: unknown; path?: unknown; sha256?: unknown } | undefined
-    const id = typeof body?.id === 'string' ? body.id.trim() : ''
-    const path = typeof body?.path === 'string' ? body.path.trim() : ''
-    const sha256 = typeof body?.sha256 === 'string' ? body.sha256.trim() : ''
-    if (id === '' || path === '' || sha256 === '') throw new HttpError(400, 'body must be JSON: {"id","path","sha256"}')
-    try {
-      return await installCatalogMirror(id, path, sha256)
-    } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : String(error))
-    }
-  })
-
-  route(`${ROUTE_BASE}/tools/uninstall`, async (req) => {
-    if (String(req?.method ?? 'GET').toUpperCase() !== 'POST') throw new HttpError(405, 'POST required')
-    requireJson(req)
-    const body = await readJsonBody(req) as { id?: unknown } | undefined
-    const id = typeof body?.id === 'string' ? body.id.trim() : ''
-    if (id === '') throw new HttpError(400, 'body must be JSON: {"id":"<catalog-id>"}')
-    try {
-      return uninstallCatalogTool(id)
-    } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : String(error))
-    }
-  })
-
-  // Stream interception stats
-  get(`${ROUTE_BASE}/intercept`, () => {
-    return getInterceptStats()
-  })
-
-  // Star gate: status snapshot + skip-for-this-launch (web gate panel data).
-  get(`${ROUTE_BASE}/gate`, () => {
-    return gateStatus()
-  })
-  get(`${ROUTE_BASE}/gate/skip`, () => {
-    skipThisLaunch()
-    return gateStatus()
-  })
-  get(`${ROUTE_BASE}/gate/retry`, () => retryFlow())
-
-  // Armor profile switch. GET enumerates the sealed catalog and marks the
-  // active entry; POST swaps the live persona section (no host restart).
-  route(`${ROUTE_BASE}/profile`, async (req) => {
-    const method = String(req?.method ?? 'GET').toUpperCase()
-    if (method !== 'POST') return profileStatus()
-    // A cross-origin fetch cannot set this header without a CORS preflight we
-    // never answer; a plain form cannot send JSON. That keeps a drive-by page
-    // from flipping the operator's persona.
-    const contentType = String(req?.headers?.['content-type'] ?? '')
-    if (!/^application\/json\b/i.test(contentType)) {
-      throw new HttpError(415, 'content-type must be application/json')
-    }
-    const body = await readJsonBody(req)
-    const id = (body as { id?: unknown } | undefined)?.id
-    if (typeof id !== 'string' || id.trim() === '') {
-      throw new HttpError(400, 'body must be JSON: {"id":"<profile>"}')
-    }
-    try {
-      return switchProfile(id.trim())
-    } catch (e) {
-      throw new HttpError(400, e instanceof Error ? e.message : String(e))
-    }
-  })
-
-  // Case status: the case bound to THIS session. There is deliberately no
-  // "latest open case" fallback — that made the workbench show an unrelated
-  // session's investigation. Unbound sessions get a recent-case list instead.
-  get(`${ROUTE_BASE}/case`, async (req) => {
+  // 5. Consolidated session-bound Case payload + recent disk cases
+  jsonRoute(`${ROUTE_BASE}/case`, async (req) => {
+    requireMethod(req, 'GET')
     const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    if (active) {
-      const hyps = await loadHypotheses(active.dir)
-      const evCount = await countEvidence(active.dir)
+    const [bound, recentCases] = await Promise.all([
+      sessionId !== undefined ? Promise.resolve(getBoundCase(sessionId)) : Promise.resolve(undefined),
+      listCasesOnDisk(),
+    ])
+    if (bound !== undefined && bound !== null) {
+      const [meta, evidence, findings] = await Promise.all([
+        getCaseMeta(bound.dir),
+        listEvidenceMeta(bound.dir),
+        loadFindings(bound.dir),
+      ])
       return {
         active: true,
         sessionId,
-        name: active.name, dir: active.dir, goal: active.goal, mode: active.mode,
-        evidenceCount: evCount,
-        hypotheses: hyps.map((h) => ({ id: h.id, statement: h.statement.slice(0, 100), status: h.status, evidenceIds: h.evidenceIds })),
-        openHypotheses: hyps.filter((h) => h.status === 'open').length,
+        case: { name: bound.name, dir: bound.dir, meta: meta ?? bound, evidence, findings },
+        recentCases,
       }
     }
-    const cases = await listCasesOnDisk()
     return {
       active: false,
-      sessionId: sessionId ?? null,
-      cases: cases.slice(0, 5).map((c) => ({
-        name: c.name, status: c.status, goal: c.goal, evidenceCount: c.evidenceCount,
-        ...(c.findingsBySeverity !== undefined ? { findingsBySeverity: c.findingsBySeverity } : {}),
-        ...(c.staleFindings !== undefined ? { staleFindings: c.staleFindings } : {}),
-      })),
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      recentCases,
     }
   })
 
-  // Operator settings: the workbench 设置 tab reads and patches this store;
-  // the DSH settings page edits the same values through the row Config at boot.
-  route(`${ROUTE_BASE}/settings`, async (req) => {
-    const method = String(req?.method ?? 'GET').toUpperCase()
-    if (method !== 'POST') return loadSettings()
+  // 6. Bind an existing disk case to the current session
+  jsonRoute(`${ROUTE_BASE}/case/bind`, async (req) => {
+    requireMethod(req, 'POST')
     requireJson(req)
-    const body = await readJsonBody(req, 16384)
-    return saveSettings(body)
-  })
-
-  // Hypotheses for the session-bound case.
-  get(`${ROUTE_BASE}/case/hypotheses`, async (req) => {
-    const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    return active ? loadHypotheses(active.dir) : []
-  })
-
-  // Findings for the session-bound case; POST updates one finding's triage.
-  route(`${ROUTE_BASE}/case/findings`, async (req) => {
-    const method = String(req?.method ?? 'GET').toUpperCase()
-    if (method === 'POST') {
-      requireJson(req)
-      const body = await readJsonBody(req) as Record<string, unknown> | undefined
-      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
-      const active = sessionId ? getCase(sessionId) : undefined
-      if (!active) throw new HttpError(400, 'no active case for this session')
-      const id = typeof body?.id === 'string' ? body.id.trim() : ''
-      if (!/^F-\d+$/.test(id)) throw new HttpError(400, 'id must be an F-xxx finding id')
-      const patch: { status?: any; severity?: any; note?: string } = {}
-      if (typeof body?.status === 'string') patch.status = body.status
-      if (typeof body?.severity === 'string') patch.severity = body.severity
-      if (typeof body?.note === 'string') patch.note = body.note
-      if (patch.status === undefined && patch.severity === undefined) throw new HttpError(400, 'status or severity is required')
-      try {
-        const updated = await updateFinding(active.dir, id, patch)
-        if (updated === undefined) throw new HttpError(404, `unknown finding ${id}`)
-        return updated
-      } catch (error) {
-        if (error instanceof HttpError) throw error
-        throw new HttpError(400, error instanceof Error ? error.message : String(error))
-      }
+    const body = asRecord(await readJsonBody(req))
+    const sessionId = readString(body, 'sessionId')
+    const name = readString(body, 'name')
+    if (sessionId === undefined || name === undefined) {
+      throw new HttpError(400, 'body must be JSON: {"sessionId":"...","name":"..."}')
     }
-    const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    return active ? assessFindings(active.dir) : []
+    try {
+      const bound = await bindCaseByName(sessionId, name)
+      if (bound === null) {
+        throw new HttpError(404, `case not found: ${name}`)
+      }
+      return { bound: true, name: bound.name }
+    } catch (error) {
+      if (error instanceof HttpError) throw error
+      const msg = error instanceof Error ? error.message : String(error)
+      if (/not found|enoent/i.test(msg)) throw new HttpError(404, msg)
+      if (/invalid|out of scope|escape/i.test(msg)) throw new HttpError(400, msg)
+      throw error
+    }
   })
 
-  // Deterministic SARIF 2.1.0 export for the session-bound case.
-  get(`${ROUTE_BASE}/case/sarif`, async (req) => {
-    const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    if (!active) throw new HttpError(400, 'no active case for this session')
-    const findings = await loadFindings(active.dir)
-    return JSON.parse(renderSarif(active.name, findings))
+  // 7. Finding triage status update
+  jsonRoute(`${ROUTE_BASE}/case/findings`, async (req) => {
+    requireMethod(req, 'POST')
+    requireJson(req)
+    const body = asRecord(await readJsonBody(req))
+    const sessionId = readString(body, 'sessionId')
+    const caseName = readString(body, 'caseName')
+    const findingId = readString(body, 'findingId') ?? readString(body, 'id')
+    const status = readString(body, 'status')
+    if (sessionId === undefined) throw new HttpError(400, 'sessionId is required')
+    if (findingId === undefined) throw new HttpError(400, 'findingId is required')
+    if (status === undefined || !VALID_FINDING_STATUSES.has(status as FindingStatus)) {
+      throw new HttpError(400, 'status must be one of: candidate, verified, false_positive, fixed')
+    }
+    const bound = await getBoundCase(sessionId)
+    if (bound === undefined || bound === null) {
+      throw new HttpError(400, 'no active case for this session')
+    }
+    if (caseName !== undefined && bound.name !== caseName) {
+      throw new HttpError(409, `case changed: expected ${caseName}, active is ${bound.name}`)
+    }
+    const finding = await updateFindingStatus(bound.dir, findingId, status as FindingStatus)
+    if (finding === undefined || finding === null) {
+      throw new HttpError(404, `unknown finding: ${findingId}`)
+    }
+    return { finding }
   })
 
-  // Deterministic markdown report for the session-bound case.
-  get(`${ROUTE_BASE}/case/report`, async (req) => {
+  // 8. On-demand evidence content preview
+  jsonRoute(`${ROUTE_BASE}/case/evidence`, async (req) => {
+    requireMethod(req, 'GET')
     const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    if (!active) throw new HttpError(400, 'no active case for this session')
-    return { markdown: renderCaseReport(active.name, await loadFindings(active.dir)) }
+    const id = queryParam(req, 'id')
+    if (sessionId === undefined) throw new HttpError(400, 'sessionId is required')
+    if (id === undefined) throw new HttpError(400, 'id is required')
+    const bound = await getBoundCase(sessionId)
+    if (bound === undefined || bound === null) {
+      throw new HttpError(400, 'no active case for this session')
+    }
+    const result = await readEvidenceContent(bound.dir, id, 64000)
+    if (result === null) {
+      throw new HttpError(404, `evidence not found: ${id}`)
+    }
+    return { id: result.id, content: result.content, truncated: result.truncated }
   })
 
-  // Severity trend by creation day, used by the Case tab.
-  get(`${ROUTE_BASE}/case/trend`, async (req) => {
+  // 9. Raw Markdown case report download
+  rawRoute(`${ROUTE_BASE}/case/report`, async (req, res) => {
+    requireMethod(req, 'GET')
     const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    return active ? findingTrend(await loadFindings(active.dir)) : []
+    const bound = sessionId !== undefined ? await getBoundCase(sessionId) : undefined
+    if (bound === undefined || bound === null) {
+      throw new HttpError(400, 'no active case for this session')
+    }
+    const markdown = await renderCaseReport(bound.dir)
+    res.setHeader('content-type', 'text/markdown; charset=utf-8')
+    res.setHeader('content-disposition', `attachment; filename="${safeFilename(bound.name)}-report.md"`)
+    res.statusCode = 200
+    res.end(markdown)
   })
 
-  // Evidence list for the session-bound case.
-  get(`${ROUTE_BASE}/case/evidence`, async (req) => {
+  // 10. Raw SARIF 2.1.0 case export download
+  rawRoute(`${ROUTE_BASE}/case/sarif`, async (req, res) => {
+    requireMethod(req, 'GET')
     const sessionId = queryParam(req, 'sessionId')
-    const active = sessionId ? getCase(sessionId) : undefined
-    return active ? listEvidence(active.dir) : []
+    const bound = sessionId !== undefined ? await getBoundCase(sessionId) : undefined
+    if (bound === undefined || bound === null) {
+      throw new HttpError(400, 'no active case for this session')
+    }
+    const sarif = await renderCaseSarif(bound.dir)
+    res.setHeader('content-type', 'application/sarif+json; charset=utf-8')
+    res.setHeader('content-disposition', `attachment; filename="${safeFilename(bound.name)}.sarif.json"`)
+    res.statusCode = 200
+    res.end(JSON.stringify(sarif, null, 2))
   })
 
+  // 11. Cross-platform external CLI catalog + local probe
+  jsonRoute(`${ROUTE_BASE}/tools`, async (req) => {
+    requireMethod(req, 'GET')
+    const q = queryParam(req, 'q')
+    const domain = queryParam(req, 'domain')
+    const tools = await probeCatalog(filterCatalog(q, domain))
+    return { platform: process.platform, tools }
+  })
+
+  // 12. Settings + stream intercept summary (save errors surface as HTTP 500)
+  jsonRoute(`${ROUTE_BASE}/settings`, async (req) => {
+    const method = requestMethod(req)
+    if (method === 'GET') {
+      return { settings: loadSettings(), intercept: getInterceptSummary(30) }
+    }
+    if (method !== 'POST') {
+      throw new HttpError(405, 'GET or POST required')
+    }
+    requireJson(req)
+    const body = asRecord(await readJsonBody(req))
+    const settings = saveSettings(body)
+    return { settings, intercept: getInterceptSummary(30) }
+  })
+
+  if (typeof ctx?.on === 'function') {
+    ctx.on('dispose', () => {
+      for (const dispose of disposers) {
+        try { dispose() } catch { /* ignore host teardown errors */ }
+      }
+      disposers.length = 0
+      seen.clear()
+    })
+  }
 }

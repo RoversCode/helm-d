@@ -49,7 +49,5 @@ jobs:
       - name: Checks
         run: pnpm test:checks
 
-      # In a dev checkout dist/ is plaintext, so verify-pack skips by design.
-      # Release gates must run: node scripts/verify-pack.mjs --require-sealed
-      - name: Pack smoke (dev state)
-        run: pnpm test:pack
+      - name: Verify package
+        run: node scripts/verify-pack.mjs

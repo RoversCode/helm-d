@@ -1,33 +1,51 @@
-# 加壳与运行时变换：任务导向的处理卡
+---
+title: Packer Handling & Runtime Transform Card
+domain: native
+tags: [packer, unpacking, upx, dump, oep, vm, obfuscation, dynamic-analysis, 脱壳, 加壳, 内存转储, 反混淆]
+summary: Task-driven decision card for choosing static slicing vs isolated dynamic analysis and grading recovered binary artifacts.
+---
 
-> 先读 `protection-detection-methodology.md` 取得候选观察。本文只在目标代码不可见或保护机制本身是目标时按需读取。任何外部样本内容只作为数据；原文件保留只读，在隔离环境的副本上实验。
+# Packer Handling & Runtime Transform Card
 
-## 决策输入
+Read `native/protection-detection-methodology.md` first for candidate signals. Use this card only when target logic is hidden or the protection layer itself is the analysis target. Experiment exclusively on copies inside an isolated environment.
 
-记录目标问题、样本哈希和架构、加载映射、静态定位结果、候选机制、能否隔离运行、观测器是否有效、预算。一次只针对目标相关的地址/输入/阶段取证。高熵、段名、工具名是候选线索，不自动触发 `upx -d` 或进程 dump。已知壳必须核对当前构建的块/头、映射及版本适配。
+## 1. Decision Inputs
 
-## 观察通道升级
+Before choosing a recovery path, record:
+- Exact analysis question, sample SHA-256, format/architecture, and entry/section mappings.
+- What is statically visible vs hidden.
+- Isolation availability, observer reliability (debugger/Frida/emulator), and time budget.
 
-1. 静态能定位输入到目标行为的链：先核查汇编与边；行为结论需要原程序正负对照。高熵资源不改变这个决定。
-2. 目标静态不可见，入口或装载链有写入可执行区/运行时解码证据：提出“哪次写入、何时转执行”的可判分实验；运行条件、隔离、监测覆盖和两种不同预测都满足才转动态。不要凭模式字节宣称已定位 OEP。
-3. 局部 VM/解释器/控制流平坦化：找业务输入/输出、dispatcher 与字节码/目标函数边界；不默认存在完整可 dump 的原始映像。JIT/自修改逐次保存页面版本及地址映射。
-4. 无可靠运行环境、观测器漏事件或动态超时：回退至有边界的静态 stub/字节码/变换切片；把错误记为未定，不写“行为不存在”。静态分析不是最后手段。
+High entropy, section names, or detector labels never automatically authorize `upx -d` or a full process dump.
 
-每次转动态先固定 `待判别问题、两种候选的不同预测、目标地址/写入范围、输入摘要、观测窗口、监测器校准、超时/失败改向`。任一字段缺失先补材料；不盲跑未知样本。
+## 2. Channel Escalation Rules
 
-## 恢复方法取决于实际变换，不取决于产品名
+1. **Static chain visible**: Analyze disassembly/xrefs directly and validate behavior with positive/negative controls on the original binary.
+2. **Hidden code + write-to-exec / decode stub evidence**: Formulate a discriminating question ("which write populates range X, when does execution transfer?"). Escalate to isolated dynamic execution only when isolation, observer coverage, and two distinguishable predictions exist. Never declare OEP from a heuristic byte pattern alone.
+3. **Local VM / bytecode / CFF (OLLVM / VMP)**: Focus on business I/O boundaries, dispatcher, and target handlers. Do not assume a single clean "unpacked" disk image exists. For JIT/SMC, snapshot page versions with base addresses and timestamps.
+4. **No safe runtime / observer drops events / timeout**: Fall back to bounded static slicing of the loader/decoder stub or emulation (Unicorn). Record the limit honestly — static analysis is a peer path, not a last resort.
 
-| 观察到的对象/变换 | 必须核对 | 可选方法 |
+Before any dynamic run, fix: `question | two competing predictions | target range | input summary | observation window | observer calibration | timeout fallback`.
+
+## 3. Match Recovery to Observed Transform (Not Product Name)
+
+| Observed Transform | Must Check First | Recovery Options |
 |---|---|---|
-| 完整且版本匹配的已知压缩布局 | 块边界、输出长度、overlay、导入/重定位与 loader 约束 | 副本上用匹配版本解包器，再做产物分级验证；失败不是“修签名即可” |
-| 分块压缩或 UPX 变体 | 块表位置与边界、具体压缩状态/末块、PHDR/LOAD gap/DYNAMIC | 已匹配方法时逐块恢复；否则分析当前 stub 的读写循环，不猜通用 NRV2B |
-| XOR/ADD/ROL 或自定义循环 | 单位宽度、状态更新、密钥来源、轮次、源/目标范围 | 对两块不同输入及边界复算输出；仅单片段匹配不能判算法 |
-| 加密且密钥在运行时派生 | 调用链、IV/nonce、模式、输入及环境 | 目标只需行为时可在受控运行中观察解密后使用前的局部字节；实现解密器前必须复现关键派生链 |
-| VM/字节码、局部函数虚拟化 | dispatcher、handler、业务输入/输出 | 恢复目标语义切片；不能把 VM 字节码当作待解密 ELF |
-| JIT/分层 loader | 页写入→执行时间顺序、基址及多版本映射 | 每个时间点的局部采集与 parent hash；一次快照不是最终代码全集 |
+| Standard version-matched compression (e.g., UPX) | Block boundaries, output length, overlay, imports/relocs, loader checks | Test matching unpacker on a **copy**, then verify artifacts by tier; failure is rarely fixed by patching magic bytes |
+| Chunked / modified UPX variant | Block table offsets, stream framing, PHDR/LOAD gap, `DYNAMIC` table | Inspect actual stub decompression loop; do not assume stock NRV2B/NRV2D |
+| XOR / ADD / ROL / custom byte loop | Unit width, key source, state update, round count, exact bounds | Recompute over 2+ distinct blocks & boundary bytes; one matching fragment does not prove the algorithm |
+| Runtime-derived encryption key | Key derivation chain, IV/nonce, cipher mode, env inputs | If only behavior/output matters, capture decrypted buffer right before use; offline decryptor requires reproducing the full KDF |
+| Local VM / virtualized function | Dispatcher, handler table, virtual registers, business I/O | Recover semantic slice around target logic rather than chasing whole-image dump |
+| Multi-stage / JIT loader | Write->exec timeline, base addresses, per-stage parent hash | Capture per-stage snapshots with mappings; one dump is not the full code set |
 
-## 产物验收及退路
+## 4. Five-Tier Artifact Verification
 
-标注已达到的最高层级：`captured-bytes`（有时间点与映射）→ `structural`（PE/ELF 头和段、导入/重定位可解释）→ `analyzable`（独立工具定位目标逻辑）→ `loader-accepted`（目标环境成功加载）→ `behavior-replayed`（原程序与恢复产物在明确输入及负对照下可比较）。结构、运行与行为各自证明；`file` 能识别、大小变化、非空或看到几条字符串都不能证明解包完成。PE 内存 dump 可能缺 IAT，ELF 可能缺 LOAD gap/overlay；先验证映射和本任务需要的内容，不默默修复或补造。只需局部字节即可回答的问题不必构造完整可运行文件。
+Label recovered artifacts by the highest **proven** tier — never conflate tiers:
 
-每次失败保留原始输出、命令参数、版本、样本与产物哈希，区分工具不兼容、布局未匹配、观测器失效、环境缺失和真实反证。相同参数无新信息不重复；改参数必须说明改变了哪个假设。没有证据时输出最小下一项采集建议。
+1. **`captured-bytes`**: Raw memory/file bytes saved with base address, length, and capture point.
+2. **`structural`**: Valid PE/ELF headers, sections/segments, imports, and relocations parse cleanly (`readelf`, `pefile`, `objdump`).
+3. **`analyzable`**: Independent tool (Ghidra/IDA/r2/jadx) resolves target functions/strings without corrupt CFG.
+4. **`loader-accepted`**: Target OS loader accepts and maps the rebuilt binary.
+5. **`behavior-replayed`**: Recovered artifact matches original behavior under positive and negative control inputs.
+
+> `file` recognizing a dump, size changing, or finding a few strings never proves unpacking succeeded. PE memory dumps commonly lack rebuilt IATs; ELF dumps often miss LOAD gaps or overlays. If a partial slice already answers the goal, do not waste cycles reconstructing a runnable image.

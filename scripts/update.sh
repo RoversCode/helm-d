@@ -49,48 +49,97 @@ console.log(changed?"deps-stripped":"deps-clean");
   secdir="$prof/node_modules/@dsh-security"
   if [ -d "$secdir" ]; then
     for d in "$secdir"/*/; do
+      [ -d "$d" ] || continue
       b=$(basename "$d")
       rm -rf "$d"; echo "  [removed] $b"
     done
   fi
 }
 
-AUTH=()
-[ -n "${GH_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer $GH_TOKEN")
-latest_tag=$(curl -fsSL -H "User-Agent: helmd-updater" "${AUTH[@]:-}" \
-  "https://api.github.com/repos/$REPO/releases/latest" | node -e \
+# Strict SemVer 2.0.0 comparator: prints 1 (a > b), 0 (a == b), -1 (a < b), or invalid.
+cmp_semver() {
+  node -e '
+const parse = (s) => {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(s || "").trim());
+  if (!m) return null;
+  return { core: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split(".") : [] };
+};
+const a = parse(process.argv[1]), b = parse(process.argv[2]);
+if (!a || !b) { console.log("invalid"); process.exit(0); }
+for (let i = 0; i < 3; i++) {
+  if (a.core[i] !== b.core[i]) { console.log(a.core[i] > b.core[i] ? 1 : -1); process.exit(0); }
+}
+if (!a.pre.length && !b.pre.length) { console.log(0); process.exit(0); }
+if (!a.pre.length) { console.log(1); process.exit(0); }
+if (!b.pre.length) { console.log(-1); process.exit(0); }
+const len = Math.max(a.pre.length, b.pre.length);
+for (let i = 0; i < len; i++) {
+  if (i >= a.pre.length) { console.log(-1); process.exit(0); }
+  if (i >= b.pre.length) { console.log(1); process.exit(0); }
+  const x = a.pre[i], y = b.pre[i];
+  if (x === y) continue;
+  const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+  if (xn && yn) { console.log(+x > +y ? 1 : -1); process.exit(0); }
+  if (xn !== yn) { console.log(xn ? -1 : 1); process.exit(0); }
+  console.log(x > y ? 1 : -1); process.exit(0);
+}
+console.log(0);
+' "$1" "$2"
+}
+
+GH_AUTH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+if [ -n "$GH_AUTH_TOKEN" ]; then
+  release_json=$(curl -fsSL -H "User-Agent: helmd-updater" -H "Authorization: Bearer $GH_AUTH_TOKEN" \
+    "https://api.github.com/repos/$REPO/releases/latest")
+else
+  release_json=$(curl -fsSL -H "User-Agent: helmd-updater" \
+    "https://api.github.com/repos/$REPO/releases/latest")
+fi
+latest_tag=$(printf '%s' "$release_json" | node -e \
   'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).tag_name||""))')
 latest="${latest_tag#v}"
 
 echo "installed : ${installed:-not installed}"
 echo "latest    : $latest ($latest_tag)"
 
-# always sweep legacy bundles, even on the check/up-to-date paths
-remove_legacy_bundles
-
 [ "$CHECK" = "1" ] && exit 0
 
 newer=false
-if [ -z "$installed" ]; then newer=true
+older=false
+if [ -z "$installed" ]; then
+  newer=true
 else
-  newer=$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | tail -n1)
-  [ "$newer" != "$installed" ] && newer=true || newer=false
+  cmp=$(cmp_semver "$latest" "$installed")
+  case "$cmp" in
+    1) newer=true ;;
+    0) ;;
+    -1) older=true ;;
+    *)
+      if [ "$latest" != "$installed" ]; then
+        if [ "$FORCE" != "1" ]; then
+          echo "[!] cannot compare non-SemVer versions ($installed vs $latest). Pass --force to override."
+          exit 1
+        fi
+        newer=true
+      fi
+      ;;
+  esac
 fi
 
-if [ "$newer" != "true" ] && [ "$FORCE" != "1" ]; then
+# never silently downgrade: a local/dev build can be newer than the last release
+if [ "$older" = "true" ] && [ "$DOWN" != "1" ]; then
+  echo "[!] installed $installed is NEWER than latest release $latest (local build?)."
+  echo "    refusing to downgrade. Publish a new release or pass --allow-downgrade."
+  exit 1
+fi
+
+if [ "$newer" != "true" ] && [ "$FORCE" != "1" ] && ! { [ "$older" = "true" ] && [ "$DOWN" = "1" ]; }; then
   echo "[OK] already up to date."
   exit 0
 fi
 
-# never silently downgrade: a local/dev build can be newer than the last release
-if [ -n "$installed" ] && [ "$DOWN" != "1" ]; then
-  older=$(printf '%s\n%s\n' "$latest" "$installed" | sort -V | tail -n1)
-  if [ "$older" = "$installed" ] && [ "$latest" != "$installed" ]; then
-    echo "[!] installed $installed is NEWER than latest release $latest (local build?)."
-    echo "    refusing to downgrade. Publish a new release or pass --allow-downgrade."
-    exit 1
-  fi
-fi
+# sweep legacy bundles only on mutating installs (never on --check or up-to-date exit)
+remove_legacy_bundles
 
 name="helmd.tgz"
 url="https://github.com/$REPO/releases/download/$latest_tag/$name"
@@ -108,18 +157,8 @@ else
   npx --yes @deepseek-ai/dsh plugin --profile "$PROFILE" add "$tgz"
 fi
 
-sec="$DSH_HOME/profiles/$PROFILE/node_modules/@dsh-security"
-if [ -d "$sec" ]; then
-  for d in "$sec"/*/; do
-    b=$(basename "$d")
-    rm -rf "$d"; echo "  [CLEAN] $b"
-  done
-fi
-
 # pnpm's atomic swap can leave tmp dirs behind; sweep once more post-install
 remove_legacy_bundles
 
 echo "[done] helm-d -> $latest"
-echo "NOTE: bundle updated. If the release changed the agent preset, run"
-echo "  \"$DSH_HOME/profiles/$PROFILE/node_modules/@adwmc/helm-d/scripts/setup-preset.sh\""
-echo "to regenerate/refresh .agent-presets/helmd, then restart dsh if it is running."
+echo "NOTE: bundle updated. Restart dsh if it is running."

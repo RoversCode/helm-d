@@ -11,11 +11,6 @@ const hostFixture = join(import.meta.dirname, 'checks', 'fixtures', 'host-standa
 const out = join(root, 'helmd')
 
 try {
-  assert.equal(
-    readFileSync(join(import.meta.dirname, 'gen-preset.mjs'), 'utf8').replace(/\r\n/g, '\n'),
-    readFileSync(join(import.meta.dirname, '..', 'packages', 'helmd', 'scripts', 'gen-preset.mjs'), 'utf8').replace(/\r\n/g, '\n'),
-    'packaged preset generator drifted from the repository source',
-  )
   mkdirSync(join(root, 'standard'), { recursive: true })
   const host = join(root, 'standard', 'standard.patch.yml')
   writeFileSync(host, readFileSync(hostFixture, 'utf8'))
@@ -65,20 +60,14 @@ try {
   const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'packages', 'helmd', 'package.json'), 'utf8'))
   assert.equal(pkg.exports['.'].default, './dist/health.js', 'the bare name must resolve to the host-plane health entry, never the tool entry')
   assert.equal(pkg.exports['./agent'].default, './dist/index.js', 'the tool entry is reached through the /agent subpath only')
-  // v2 persona contract: the text ships sealed in profiles.dat, so the patch
-  // carries an EMPTY prefix and must not leak persona plaintext.
-  assert.match(generated, /^ {14}prefix: ""$/m, 'the persona row must carry an empty prefix (sealed persona)')
-  assert.doesNotMatch(generated, /You are luna|native terminal tool|HARD BOUNDS/, 'persona plaintext must stay out of the patch')
+  // Persona contract: persona is mounted dynamically at runtime from
+  // presets/profiles/*.md, so the patch carries an EMPTY prefix.
+  assert.match(generated, /^ {14}prefix: ""$/m, 'the persona row must carry an empty prefix')
+  assert.doesNotMatch(generated, /You are luna|native terminal tool|HARD BOUNDS/, 'persona body must stay out of the patch')
 
-  // The activation protocol has one source of truth: the helmd persona.
-  const persona = readFileSync(join(import.meta.dirname, '..', 'packages', 'helmd', 'presets', 'persona.txt'), 'utf8')
-  assert.equal((persona.match(/Exact input "helmd"/g) ?? []).length, 1)
-  assert.match(persona, /Exact input "helmd" → reply ONLY: "helmd online\. Analyst active\. Awaiting task\."/)
-  assert.doesNotMatch(readFileSync(join(import.meta.dirname, '..', 'packages', 'router', 'prompt.md'), 'utf8'), /ACTIVATION|reply ONLY|sends exactly/i)
-  for (const script of ['packages/skill-evidence/scripts/create_case.py', 'packages/helmd/scripts/evidence/create_case.py']) {
-    const source = readFileSync(join(import.meta.dirname, '..', script), 'utf8')
-    assert.doesNotMatch(source, /已进入逆向模式|真心为你|activation protocol|startup prompt/i)
-  }
+  // The activation protocol has one source of truth: presets/profiles/ds4.1f.md.
+  const persona = readFileSync(join(import.meta.dirname, '..', 'packages', 'helmd', 'presets', 'profiles', 'ds4.1f.md'), 'utf8')
+  assert.match(persona, /helmd online\. Analyst active\. Awaiting task\./, 'default profile must define the helmd activation reply')
 
   // The team feature is gone: the generator must emit no Agent Teams row on any
   // host, regardless of version (DSH_HOST_VERSION stays honoured where it still

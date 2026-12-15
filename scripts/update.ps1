@@ -40,7 +40,7 @@ function Remove-LegacyBundles {
     if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
         $strip = @'
 const fs = require("fs");
-const p = process.argv[1];
+const p = process.argv[2];
 if (!p || !fs.existsSync(p)) { console.log("bad-path"); process.exit(1); }
 const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
 let changed = false;
@@ -55,7 +55,7 @@ if (changed) fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
 console.log(changed ? "deps-stripped" : "deps-clean");
 '@
         try {
-            $out = & node -e $strip $pkgPath
+            $out = ($strip | & node - $pkgPath)
             if ($LASTEXITCODE -ne 0) { $out = "node-exit-$LASTEXITCODE" }
             Write-Host ("  [deps] " + $(if ($out) { $out } else { "skipped (no output)" }))
         } catch { Write-Host "  [deps] skipped ($($_.Exception.Message))" }
@@ -88,34 +88,77 @@ $latest = Normalize $latestTag
 Write-Host ("installed : {0}" -f ($(if ($installed) { "$Bundle $installed" } else { "not installed" })))
 Write-Host ("latest    : {0} ({1})" -f $latest, $latestTag)
 
-# always sweep legacy bundles, even on the check/up-to-date paths
-Remove-LegacyBundles
+function Compare-Semver([string]$a, [string]$b) {
+    $script = @'
+const parse = (s) => {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(s || "").trim());
+  if (!m) return null;
+  return { core: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split(".") : [] };
+};
+const x = parse(process.argv[2]), y = parse(process.argv[3]);
+if (!x || !y) { console.log("invalid"); process.exit(0); }
+for (let i = 0; i < 3; i++) {
+  if (x.core[i] !== y.core[i]) { console.log(x.core[i] > y.core[i] ? 1 : -1); process.exit(0); }
+}
+if (!x.pre.length && !y.pre.length) { console.log(0); process.exit(0); }
+if (!x.pre.length) { console.log(1); process.exit(0); }
+if (!y.pre.length) { console.log(-1); process.exit(0); }
+const len = Math.max(x.pre.length, y.pre.length);
+for (let i = 0; i < len; i++) {
+  if (i >= x.pre.length) { console.log(-1); process.exit(0); }
+  if (i >= y.pre.length) { console.log(1); process.exit(0); }
+  const a1 = x.pre[i], b1 = y.pre[i];
+  if (a1 === b1) continue;
+  const an = /^\d+$/.test(a1), bn = /^\d+$/.test(b1);
+  if (an && bn) { console.log(+a1 > +b1 ? 1 : -1); process.exit(0); }
+  if (an !== bn) { console.log(an ? -1 : 1); process.exit(0); }
+  console.log(a1 > b1 ? 1 : -1); process.exit(0);
+}
+console.log(0);
+'@
+    $res = ($script | & node - $a $b | Select-Object -Last 1)
+    if ($LASTEXITCODE -ne 0) { throw "semver comparison failed (node exit $LASTEXITCODE)" }
+    return ([string]$res).Trim()
+}
 
 if ($CheckOnly) { exit 0 }
 
 $newer = $false
+$older = $false
 if ($installed -and $latest) {
-    try   { $newer = ([version]$latest) -gt ([version]$installed) }
-    catch { $newer = ($latest -ne $installed) }
+    $cmp = Compare-Semver $latest $installed
+    switch ($cmp) {
+        "1"  { $newer = $true }
+        "0"  { }
+        "-1" { $older = $true }
+        default {
+            if ($latest -ne $installed) {
+                if (-not $Force) {
+                    Write-Host "[!] cannot compare non-SemVer versions ($installed vs $latest). Pass -Force to override."
+                    exit 1
+                }
+                $newer = $true
+            }
+        }
+    }
 } elseif (-not $installed -and $latest) {
     $newer = $true
 }
 
-if (-not $newer -and -not $Force) {
+# never silently downgrade: a local/dev build can be newer than the last release
+if ($older -and -not $AllowDowngrade) {
+    Write-Host "[!] installed $installed is NEWER than latest release $latest (local build?)."
+    Write-Host "    refusing to downgrade. Publish a new release or pass -AllowDowngrade."
+    exit 1
+}
+
+if (-not $newer -and -not $Force -and -not ($older -and $AllowDowngrade)) {
     Write-Host "[OK] already up to date."
     exit 0
 }
 
-# never silently downgrade: a local/dev build can be newer than the last release
-if ($installed -and $latest) {
-    $older = $false
-    try   { $older = ([version]$latest) -lt ([version]$installed) } catch { }
-    if ($older -and -not $AllowDowngrade) {
-        Write-Host "[!] installed $installed is NEWER than latest release $latest (local build?)."
-        Write-Host "    refusing to downgrade. Publish a new release or pass -AllowDowngrade."
-        exit 1
-    }
-}
+# sweep legacy bundles only on mutating installs (never on -CheckOnly or up-to-date exit)
+Remove-LegacyBundles
 
 $name = "helmd.tgz"
 $url = "https://github.com/$Repo/releases/download/$latestTag/$name"
@@ -138,6 +181,4 @@ if ($LASTEXITCODE -ne 0) { throw "plugin add failed (exit $LASTEXITCODE)" }
 Remove-LegacyBundles
 
 Write-Host "[done] $Bundle -> $latest"
-Write-Host "NOTE: bundle updated. If the release changed the agent preset, run"
-Write-Host "  & `"$DSH_HOME\profiles\$Profile\node_modules\@adwmc\helm-d\scripts\setup-preset.ps1`""
-Write-Host "to regenerate/refresh .agent-presets/helmd, then restart dsh if it is running."
+Write-Host "NOTE: bundle updated. Restart dsh if it is running."

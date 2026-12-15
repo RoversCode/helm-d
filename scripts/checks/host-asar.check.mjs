@@ -1,17 +1,7 @@
-// Subject: desktop (Electron) installs bundle the whole dsh tree inside
-// resources/app.asar/dsh/…, which no node_modules probe can see — the 2026-11
-// real-session finding behind the preset standdown work. This check pins:
-//   1. the committed fixture archive (built with @electron/asar 4.3.1, the same
-//      tool the product packs with) yields the newest in-interval host standard
-//      through the shipped zero-dependency reader;
-//   2. unreadable / wrong-shape / truncated archives read as null (probe falls
-//      through instead of failing boot);
-//   3. an `unpacked` entry is read from the app.asar.unpacked sibling;
-//   4. end to end through the public health API: DSH_DESKTOP_APP_ASAR drives
-//      locate + HOST_UPGRADED repair against the archived standard, and the
-//      repair follows the archived host's Agent Teams package names;
-//   5. a packaged host anchors its own archive through process.execPath, so a
-//      custom install root needs no locator override.
+// Subject: zero-dependency Electron app.asar reader & read-only preset health
+// detection (dist/health.js): reads committed desktop-app.asar, returns null on
+// unreadable/truncated archives, reads unpacked entries, reports HOST_UPGRADED
+// without mutating disk files, and self-anchors process.execPath.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -22,29 +12,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { distDir, distReady } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
 
-// The committed archive fixture supplies the host; only the build is required,
-// so a machine without an npm-global dsh still exercises this contract.
 if (!distReady()) skip('host-asar', 'need packages/helmd/dist (run pnpm build)')
 
 const report = createReporter('host-asar')
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = join(here, 'fixtures')
 const manifest = JSON.parse(readFileSync(join(fixtures, 'dsh-host-manifest.json'), 'utf8'))
-const { readAsarEntry, evaluateHealth } = await import(pathToFileURL(join(distDir, 'health.js')).href)
+const { readAsarEntry, evaluatePresetHealth } = await import(pathToFileURL(join(distDir, 'health.js')).href)
 
 const archive = join(fixtures, 'desktop-app.asar')
 const ENTRY = 'dsh/node_modules/@deepseek-ai/dsh-web-app/presets/standard.patch.yml'
 const oldest = manifest.hosts[0]
-// This archive is a captured desktop 0.2.2-rc.5 install. Newer npm hosts
-// have their own published-standard fixtures in the manifest.
 const newest = manifest.hosts.find((host) => host.version === '0.2.2-rc.5')
 assert.ok(newest, 'the captured desktop version must remain in the manifest')
 
 await report.check('the committed desktop archive yields the newest host standard', () => {
   const text = readAsarEntry(archive, ENTRY)
   assert.ok(text !== null, 'the fixture archive must carry the host standard')
-  // The archive bytes are immutable LF; the fixture is pinned eol=lf but a
-  // hand-copied checkout could still carry CRLF, so compare content, not bytes.
   const norm = (t) => t.replace(/\r\n/g, '\n')
   const expected = readFileSync(join(fixtures, newest.standard.fixture), 'utf8')
   assert.equal(norm(text), norm(expected), 'archive content must match the manifest standard')
@@ -67,8 +51,6 @@ await report.check('wrong-shape, foreign and truncated archives read as null', (
 await report.check('an unpacked entry is read from the app.asar.unpacked sibling', () => {
   const home = mkdtempSync(join(tmpdir(), 'helmd-asar-'))
   try {
-    // Hand-built minimal archive: the shipped reader ignores the pickled frame,
-    // so the frame bytes are placeholders; what matters is the map and the flag.
     const json = JSON.stringify({ files: { 'a.txt': { size: 5, offset: '0', unpacked: true } } })
     const frame = Buffer.from([4, 0, 0, 0, 0x8c, 1, 0, 0, 0x88, 1, 0, 0, 0x82, 1, 0, 0])
     const arc = join(home, 'x.asar')
@@ -81,8 +63,6 @@ await report.check('an unpacked entry is read from the app.asar.unpacked sibling
   }
 })
 
-// End to end through the public surface: an artifact generated for the oldest
-// in-interval host, repaired against the archived newest standard.
 const home = mkdtempSync(join(tmpdir(), 'helmd-asar-'))
 const saved = { ...process.env }
 try {
@@ -91,30 +71,22 @@ try {
     encoding: 'utf8',
     env: { ...process.env, DSH_HOST_STANDARD_YML: join(fixtures, oldest.standard.fixture) },
   })
-  writeFileSync(patchPath, readFileSync(join(home, 'old', 'preset.generated.patch.yml'), 'utf8'), 'utf8')
+  const oldContent = readFileSync(join(home, 'old', 'preset.generated.patch.yml'), 'utf8')
+  writeFileSync(patchPath, oldContent, 'utf8')
 
   process.env.DSH_DESKTOP_APP_ASAR = archive
   delete process.env.DSH_HOST_STANDARD_YML
   process.env.HELMD_PRESET_PATCH = patchPath
-  delete process.env.HELMD_AUTO_HEAL
 
-  await report.check('a pinned desktop archive drives locate + repair end to end', () => {
-    const base = evaluateHealth()
-    assert.equal(base.hostPath, `${archive}!${ENTRY}`, 'the located host must display as archive!entry')
-    assert.equal(base.hostFingerprint, newest.standard.sha256.slice(0, 12))
-    assert.match(base.autoHeal, /^healed \(HOST_UPGRADED → OK\)/, `unexpected verdict: ${base.autoHeal}`)
-    const healed = readFileSync(patchPath, 'utf8')
-    assert.match(healed, new RegExp(`^# gen-preset: host=${newest.standard.sha256}`), 'the repair must anchor the archived host')
-    // The team rows were removed with the team feature; a repaired artifact must
-    // carry none of the Agent Teams specifiers, pre- or post-rename.
-    assert.doesNotMatch(healed, /dsh-experimental-tool-agent-team/, 'the repair must not keep the pre-rename team package name')
-    assert.doesNotMatch(healed, /dsh-tool-agent-team/, 'the repair must not re-add the renamed team package either')
+  await report.check('a pinned desktop archive detects HOST_UPGRADED read-only without mutating disk', () => {
+    const verdict = evaluatePresetHealth()
+    assert.equal(verdict.hostPath, `${archive}!${ENTRY}`, 'the located host must display as archive!entry')
+    assert.equal(verdict.hostFingerprint, newest.standard.sha256.slice(0, 12))
+    assert.equal(verdict.status, 'HOST_UPGRADED')
+    assert.equal(verdict.needsRestart, true)
+    assert.equal(readFileSync(patchPath, 'utf8'), oldContent, 'evaluatePresetHealth must never mutate node_modules/disk')
   })
 
-  // A desktop install in a custom root (D:\…, portable) matches none of the
-  // per-OS defaults and none of the PATH prefixes, yet the host that loads the
-  // plugin IS the packaged binary beside its own resources/app.asar. Pin that
-  // self-anchor end to end: the shipped artifact must read OK against it.
   await report.check('the running executable anchors its own resources/app.asar', () => {
     const anchor = join(home, 'anchor')
     const resources = join(anchor, 'resources')
@@ -127,13 +99,12 @@ try {
       "import { pathToFileURL } from 'node:url'",
       `Object.defineProperty(process, 'execPath', { value: ${JSON.stringify(join(anchor, 'DeepSeek Harness.exe'))} })`,
       `const health = await import(pathToFileURL(${JSON.stringify(join(distDir, 'health.js'))}).href)`,
-      'const verdict = health.evaluateHealth()',
+      'const verdict = health.evaluatePresetHealth()',
       'process.stdout.write(JSON.stringify({ status: verdict.status, hostPath: verdict.hostPath }))',
       '',
     ].join('\n'), 'utf8')
     const stdout = execFileSync(process.execPath, [probe], {
       encoding: 'utf8',
-      // Clear every locator override so only the executable anchor can match.
       env: { ...process.env, PATH: '', DSH_DESKTOP_APP_ASAR: '', DSH_HOST_STANDARD_YML: '', HELMD_PRESET_PATCH: presetProbe },
     })
     const parsed = JSON.parse(stdout)
@@ -142,7 +113,7 @@ try {
     assert.equal(parsed.status, 'OK', 'the shipped artifact must match the self-anchored host')
   })
 } finally {
-  for (const key of ['DSH_DESKTOP_APP_ASAR', 'DSH_HOST_STANDARD_YML', 'HELMD_PRESET_PATCH', 'HELMD_AUTO_HEAL']) {
+  for (const key of ['DSH_DESKTOP_APP_ASAR', 'DSH_HOST_STANDARD_YML', 'HELMD_PRESET_PATCH']) {
     if (saved[key] === undefined) delete process.env[key]
     else process.env[key] = saved[key]
   }

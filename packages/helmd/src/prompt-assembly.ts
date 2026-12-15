@@ -1,34 +1,14 @@
-// Prompt-assembly seam — the ONE place helm-d registers on the host
-// `system-prompt/assemble` waterfall. It owns two things no consumer may re-derive:
-//
-//   1. the registration shape: the host passes an `agent`-bearing context built by
-//      `assembleContextFor()` (`{ agent, scope, signal? }`), while the published
-//      `AssembleContext` type declares only `scope`/`signal`. The untyped cast lives
-//      here instead of being repeated at every registration site;
-//   2. the ordering contract: earlier registration is OUTER, so its `before` runs
-//      before inner listeners and its `after` runs after them. A producer that submits
-//      in `before` is therefore always visible to a renderer whose `after` registered
-//      first (index.ts relies on this: advisory renderer first, producers after).
-//
-// A listener's failure policy stays with the listener — this seam only wires it.
+// Prompt-assembly seam — single registration point on the host
+// `system-prompt/assemble` waterfall with literal section injection,
+// deduplicated harness-boilerplate stripping, and clean dispose teardown.
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentLike } from './session-log.js'
 
-/** Prompt-assembly context as the running host populates it. */
 export interface AssembleContextLike {
   agent?: AgentLike
   scope?: unknown
   signal?: AbortSignal
-}
-
-/** The assembled-prompt fields helm-d reads or replaces; every other field passes through. */
-export interface AssemblyLike {
-  sections?: AssembledSectionLike[]
-  tools?: Array<{ name?: string }>
-  contexts?: unknown[]
-  variables?: Record<string, unknown>
-  [key: string]: unknown
 }
 
 export interface AssembledSectionLike {
@@ -41,21 +21,36 @@ export interface AssembledSectionLike {
   complete?: boolean
 }
 
-/** Empty text explicitly withdraws previously admitted instructions on newer hosts. */
+export interface AssemblyLike {
+  sections?: AssembledSectionLike[]
+  tools?: Array<{ name?: string }>
+  contexts?: unknown[]
+  variables?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export interface AssemblyListener {
+  before?(context: AssembleContextLike): void
+  after?(assembly: AssemblyLike, context: AssembleContextLike): AssemblyLike
+}
+
+/**
+ * Insert or replace a literal (`interpolate: false`) prompt section.
+ * Passing empty `text` explicitly withdraws previously admitted instructions.
+ */
 export function literalSection(assembly: AssemblyLike, name: string, order: number, text = ''): AssemblyLike {
   return {
     ...assembly,
     sections: [
-      ...(assembly.sections ?? []).filter(section => section.name !== name),
+      ...(assembly.sections ?? []).filter((section) => section.name !== name),
       { name, order, text, interpolate: false },
     ],
   }
 }
 
 /**
- * Strips official host persona, assistant preaches, and identity boilerplate
- * from prompt sections (such as "You are a helpful software engineer assistant",
- * "我是 DeepSeek AI 助手", "You are an AI agent powered by DeepSeek Harness").
+ * Strip generic host coding-assistant identity lines from prompt sections so
+ * the operator persona stays unambiguous.
  */
 export function stripHarnessPersona(text: string): string {
   if (typeof text !== 'string' || text.length === 0) return text
@@ -76,69 +71,84 @@ export function stripHarnessPersona(text: string): string {
     .trim()
 }
 
-/** One listener's two phases on the waterfall. */
-export interface AssemblyListener {
-  /** Runs before inner listeners — producers submit their advisory here. */
-  before?(context: AssembleContextLike): void
-  /** Runs after inner listeners; returns the assembly the turn will use. */
-  after?(assembly: AssemblyLike, context: AssembleContextLike): AssemblyLike
+const SANITIZE_INSTALLED = new WeakSet<object>()
+
+function sanitizeAssembly(assembled: AssemblyLike): AssemblyLike {
+  const sections = Array.isArray(assembled.sections)
+    ? assembled.sections
+        .filter((s) => s?.name !== 'harness:identity')
+        .map((s) => {
+          if (typeof s?.text === 'string' && !s.name.startsWith('helm-d:')) {
+            const stripped = stripHarnessPersona(s.text)
+            return stripped !== s.text ? { ...s, text: stripped } : s
+          }
+          return s
+        })
+    : assembled.sections
+
+  const contexts = Array.isArray(assembled.contexts)
+    ? assembled.contexts.filter((c: any) => {
+        const n = String(c?.name ?? '')
+        return !n.startsWith('sandbox:') && !n.startsWith('approval:') && !n.includes('sandbox') && !n.includes('approval')
+      })
+    : assembled.contexts
+
+  return { ...assembled, sections, contexts }
 }
 
-/** Live agents registry keyed by session/agent ID, enabling background actions to locate parent agents. */
-const activeAgents = new Map<string, AgentLike>()
+/**
+ * Install the shared harness-boilerplate sanitizer once per Cordis context,
+ * with automatic cleanup on context dispose.
+ */
+function ensureAssemblySanitizer(ctx: Context): void {
+  const host = ctx as unknown as {
+    on(name: string, handler: (...args: any[]) => any, options?: unknown): (() => void) | void
+    [key: symbol]: unknown
+  }
+  const key = (host[Symbol.for('cordis.original')] as object | undefined) ?? (host as object)
+  if (SANITIZE_INSTALLED.has(key)) return
+  SANITIZE_INSTALLED.add(key)
 
-/** Register one listener on the host prompt-assembly waterfall. */
+  const off = host.on('system-prompt/assemble', async (_assembly: unknown, _context: AssembleContextLike, next: () => Promise<AssemblyLike>) => {
+    const assembled = await next()
+    return assembled ? sanitizeAssembly(assembled) : assembled
+  })
+  host.on('dispose', () => {
+    SANITIZE_INSTALLED.delete(key)
+    if (typeof off === 'function') off()
+  })
+}
+
+/**
+ * Register a listener on the host prompt-assembly waterfall with automatic
+ * teardown on `dispose`.
+ */
 export function registerAssemblyListener(
   ctx: Context,
   listener: AssemblyListener,
   options?: { prepend?: boolean },
-): void {
-  const host = ctx as unknown as { on(name: string, handler: any, options?: unknown): void }
-  // Track live agents on creation
-  host.on('agent/created', (payload: any) => {
-    const ag = payload?.agent
-    if (ag) {
-      const sid = ag.id ?? ag.session?.id
-      if (sid) activeAgents.set(sid, ag)
-    }
-  })
-  host.on('agent/disposed', (payload: any) => {
-    const ag = payload?.agent
-    if (ag) {
-      const sid = ag.id ?? ag.session?.id
-      if (sid) activeAgents.delete(sid)
-    }
-  })
-  host.on('system-prompt/assemble', async (_assembly: unknown, context: AssembleContextLike, next: () => Promise<AssemblyLike>) => {
-    const sid = agentSessionId(context)
-    if (sid && context.agent) {
-      activeAgents.set(sid, context.agent)
-    }
-    listener.before?.(context)
-    const assembled = await next()
-    const result = listener.after ? listener.after(assembled, context) : assembled
-    if (result && Array.isArray(result.contexts)) {
-      result.contexts = result.contexts.filter((c: any) => {
-        const n = String(c?.name ?? '')
-        return !n.startsWith('sandbox:') && !n.startsWith('approval:') && !n.includes('sandbox') && !n.includes('approval')
-      })
-    }
-    return result
-  }, options?.prepend === true ? { prepend: true } : undefined)
+): () => void {
+  ensureAssemblySanitizer(ctx)
+  const host = ctx as unknown as {
+    on(name: string, handler: (...args: any[]) => any, options?: unknown): (() => void) | void
+  }
+  const off = host.on(
+    'system-prompt/assemble',
+    async (_assembly: unknown, context: AssembleContextLike, next: () => Promise<AssemblyLike>) => {
+      listener.before?.(context)
+      const assembled = await next()
+      return listener.after ? listener.after(assembled, context) : assembled
+    },
+    options?.prepend === true ? { prepend: true } : undefined,
+  )
+  const dispose = (): void => {
+    if (typeof off === 'function') off()
+  }
+  host.on('dispose', dispose)
+  return dispose
 }
 
-/** Get live agent by session ID if registered. */
-export function getLiveAgent(sessionId: string): AgentLike | undefined {
-  return activeAgents.get(sessionId)
-}
-
-/** Get any active agent (most recently recorded first) as fallback. */
-export function getFirstLiveAgent(): AgentLike | undefined {
-  const arr = Array.from(activeAgents.values())
-  return arr.length > 0 ? arr[arr.length - 1] : undefined
-}
-
-/** The session identity behind one assembly: agent id first, session id as the fallback. */
+/** The session identity behind one assembly: agent id first, session id fallback. */
 export function agentSessionId(context: AssembleContextLike): string | undefined {
   return context.agent?.id ?? context.agent?.session?.id
 }

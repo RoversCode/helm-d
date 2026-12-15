@@ -1,366 +1,785 @@
-import type { Context } from '@deepseek-ai/cordis'
+// Plaintext knowledge router and tool registration for helm-d.
+// Indexes packages/helmd/references/**/*.md on demand with bilingual (EN + ZH)
+// search scoring and symlink-safe path containment.
+
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join, posix, relative, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { existsSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { assertWithinRoot, packageRoot } from './seam.js'
 
-import { readTextSeam, assertWithinRoot } from './seam.js'
-import { readSealedReference } from './sealed-refs.js'
-import { getLevel, setLevel, normalizeLevel, renderContract } from './mode.js'
-import { playbookFor } from './autonomy.js'
-import { submitAdvisory, renderAdvisoryStats, markReferencePage, markRoutedReference } from './advisory.js'
-import { sessionEvents, type AgentLike } from './session-log.js'
-
-// 目录：领域 -> 触发信号与去向（可发现性元数据，不下结论）
-const catalog: Record<string, string> = {
-  // 快速导航
-  case: '样本分析入口 -> begin_case(goal, samples) 建工作区；续接用 case_status()',
-  tree: '分诊决策树 -> references/toolbox/decision-tree.md — 拿到样本后先走这里',
-  methodology: '方法论 -> references/toolbox/methodology.md — 分析流程、工具选择、实战案例',
-  patterns: '模式速查 -> references/toolbox/patterns.md — 保护器签名、反分析技术、Patch 编码',
-  report: '报告模板 -> references/evidence/reporting.md — 标准化输出模板',
-  install: '工具安装 -> references/toolbox/tool-install.md — 下载、安装、验证',
-  network: '出站通道 -> references/toolbox/network-egress.md — 先探本机可用代理，探不到或连不上就直连+换源',
-  tools: '外部专业工具目录 -> toolbox(action=catalog/probe)；输出用 save_evidence 入链',
-  status: '状态看板 -> 输入 /status 查看引擎健康与流式拦截审计日志',
-  jvm: 'JVM/Java mod 常量加密 -> references/native/jvm-mod-deobf-workflow.md — Forge mod、jar 混淆、oracle 重放方法；选外部专业工具保存原始输出',
-  // 领域路由
-  android: 'APK/AAB/DEX/smali -> references/android/ + 外部反编译器',
-  web: 'JS/fetch/XHR/WebSocket/sign -> web_reference + references/web/',
-  native: 'PE/ELF/Mach-O/shellcode -> native_reference + references/native/',
-  protocol: 'PCAP/TCP/UDP/gRPC/Protobuf -> references/protocol/ + 外部协议分析器',
-  malware: 'C2/persistence/IOC/sample -> references/malware/ + 外部分析器',
-  ai: 'prompt/model security -> references/ai-security/ + 外部评测器',
-  evidence: 'case 工作区/报告/存证 -> begin_case + case_status + references/evidence/',
-  // 信号级路由 (signal -> tool -> reference)
-  apk: 'APK/AAB/DEX -> android 参考 + 专业反编译器',
-  shell: 'packer/UPX/VMP/Themida/OLLVM -> native 保护方法 + 专业分析器',
-  strings: 'signature/URL/error-string -> native 参考 + 专业字符串工具',
-  crypto: 'XOR/Base64/Hex/AES -> native 加密方法 + 专业分析器',
-  hook: 'Frida/Interceptor/hook -> native dynamic-analysis-frida',
-  pcap: 'PCAP/TCP/UDP -> protocol 参考 + 外部协议分析器',
-  har: 'HAR/request -> protocol 参考 + 外部协议分析器',
-  ioc: 'IOC/hash/domain -> malware 参考 + 外部分析器',
-  llm: 'model security / prompt injection -> ai 参考 + 外部评测器',
+export interface RefEntry {
+  path: string
+  domain: string
+  title: string
+  summary: string
+  tags: string[]
+  headings: string[]
+  lines: number
 }
 
-// 确定性路由表（dhicoc master-route 契约：先路由后动手，PRIMARY + 一句依据）
-interface Route {
-  key: string
-  kw: string[]
-  why: string
+interface IndexedRef {
+  entry: RefEntry
+  normPath: string
+  compactPath: string
+  pathWords: Set<string>
+  normTitle: string
+  compactTitle: string
+  titleWords: Set<string>
+  normTags: string[]
+  compactTags: string[]
+  tagWords: Set<string>
+  normSummary: string
+  compactSummary: string
+  summaryWords: Set<string>
+  headingsJoined: string
+  compactHeadings: string
+  headingWords: Set<string>
+  normDomain: string
 }
 
-const ROUTE_TABLE: Route[] = [
-  { key: 'apk', kw: ['apk', 'aab', 'dex', 'xapk', '安卓', 'android', 'smali', 'manifest'], why: 'Android 包样本' },
-  { key: 'jvm', kw: ['jar', 'forge', 'fabric', 'mixin', 'minecraft', 'mod', 'des', '加密常量', '字符串解密', 'indy'], why: 'JVM 常量加密特征' },
-  { key: 'shell', kw: ['壳', '加壳', 'packer', 'upx', 'vmp', 'vmprotect', 'themida', 'ollvm', '脱壳'], why: '保护器/壳特征' },
-  { key: 'crypto', kw: ['xor', 'base64', 'hex', 'aes', 'rc4', '解密', 'encode', 'decode'], why: '编码/加密识别' },
-  { key: 'strings', kw: ['字符串', 'string', 'url', 'ip', '签名串', '特征码'], why: '字符串情报' },
-  { key: 'hook', kw: ['frida', 'hook', 'interceptor', '插桩', 'inline'], why: '运行时插桩' },
-  { key: 'pcap', kw: ['pcap', '抓包', 'tcp', 'udp', '流量', 'packet'], why: '流量捕获' },
-  { key: 'har', kw: ['har', 'http', '请求', 'response', '接口'], why: 'HTTP 会话' },
-  { key: 'ioc', kw: ['ioc', 'c2', '域名', 'domain', 'hash', '持久化', 'persistence'], why: '威胁指标' },
-  { key: 'malware', kw: ['恶意', 'malware', '病毒', 'backdoor', '木马', 'yara'], why: '恶意样本判定' },
-  { key: 'llm', kw: ['prompt', '提示词', '模型评测', '模型安全', '大模型', 'injection', 'llm', '越狱', 'jailbreak'], why: 'LLM 应用安全' },
-  { key: 'web', kw: ['sqli', 'xss', 'ssrf', 'ssti', 'xxe', 'rce', 'lfi', '文件上传', '越权', 'idor', 'jwt', 'oauth', 'csrf', '渗透', 'pentest', 'webshell'], why: 'Web 攻击特征 -> references/web/（含 hs-* 攻击 playbook）' },
-  { key: 'native', kw: ['elf', '.so', '.dll', '.exe', 'pe 文件', 'mach-o', '二进制', '逆向', 'reverse engineering', 'exploit', 'pwn', '提权', 'privesc', 'kerberos', 'ntlm', '内网', '横向', 'rop', '堆溢出', 'heap'], why: '主机/二进制分析入口 -> references/native/' },
-  { key: 'evidence', kw: ['报告', 'report', '存证', '证据', 'case'], why: '取证与报告' },
-  { key: 'install', kw: ['安装', '下载', 'install', 'download', '环境', 'setup', '装'], why: '工具获取' },
-  { key: 'network', kw: ['超时', 'timeout', '连不上', '无法连接', '无法访问', '代理', 'proxy', 'dns', 'connection refused', 'connection reset', 'unreachable', '网络不通', '下载失败'], why: '出站通道故障 -> 探本机代理，探不到则直连+换源' },
-  { key: 'tools', kw: ['tools', '工具列表', '查看工具', '工具箱', '有哪些工具', '所有工具', '工具货架', '逆向工具'], why: '查询 19+ 逆向与安全分析工具货架及调用示例' },
-  { key: 'status', kw: ['status', '状态看板', '拦截状态', '健康状态', '检查状态'], why: '查询 helmd 引擎健康与流式拦截审计状态' },
-  { key: 'tree', kw: ['分析', 'analyze', '看看', '这个文件', 'unknown', '分诊'], why: '未定型样本走决策树' },
-]
+const DEFAULT_READ_LIMIT = 400
+const MAX_READ_LIMIT = 600
+const DEFAULT_SEARCH_LIMIT = 8
+const DEFAULT_OVERVIEW_LIMIT = 20
 
-/** PRIMARY route -> first evidence action, not a bundled domain analyzer. */
-const ROUTE_TOOL: Record<string, string> = {
-  evidence: 'begin_case', tools: 'toolbox(action=catalog/probe)', status: 'case_status',
+const DOMAIN_ORDER = ['core', 'web', 'native', 'mobile', 'protocol', 'malware', 'ai-security']
+const DOMAIN_ALIASES: Record<string, string> = {
+  ai: 'ai-security',
 }
 
-/** PRIMARY route -> the reference doc to read BEFORE running the route tool.
- *  The guidance chain audit (2026-11-19) showed the model never reads references
- *  on its own: the card must name the doc and the order, not just the tool. */
-const ROUTE_REF: Record<string, string> = {
-  apk: 'android/index.md', jvm: 'native/jvm-mod-deobf-workflow.md',
-  shell: 'native/protection-detection-methodology.md', crypto: 'native/crypto-analysis-methodology.md',
-  strings: 'native/index.md', hook: 'android/frida-hook-principles.md',
-  pcap: 'protocol/index.md', har: 'protocol/index.md',
-  ioc: 'malware/index.md', malware: 'malware/malware-analysis-methodology.md',
-  llm: 'ai-security/index.md', web: 'web/index.md', native: 'native/index.md',
-  evidence: 'evidence/reporting.md', install: 'toolbox/tool-install.md',
-  network: 'toolbox/network-egress.md', tree: 'toolbox/decision-tree.md',
-  tools: 'toolbox/tool-matrix.md', status: 'evidence/workflow.md',
+const STOP_WORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',
+  'how', 'in', 'is', 'it', 'of', 'on', 'or', 'that', 'the', 'this',
+  'to', 'with',
+])
+
+const indexCache = new Map<string, IndexedRef[]>()
+
+function defaultRefsRoot(): string {
+  return resolve(packageRoot(import.meta.url), 'references')
 }
 
-export interface RouteHit {
-  key: string
-  why: string
-  score: number
+function resolveRefsRoot(rootDir?: string): string {
+  return rootDir ? resolve(rootDir) : defaultRefsRoot()
 }
 
-// 纯函数，导出以便离线测试
-export function matchRoute(hint: string): RouteHit[] {
-  const text = hint.toLowerCase().replace(/(?:不要|不用|无需|不必|别)[^，,。；;]{0,36}(?:[，,。；;]|$)/g, ' ')
-  const matches = (keyword: string): boolean => {
-    const word = keyword.toLowerCase()
-    if (!/^[a-z0-9]+$/.test(word)) return text.includes(word)
-    return new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`).test(text)
-  }
-  return ROUTE_TABLE
-    .map((r) => ({
-      key: r.key,
-      why: r.why,
-      score: r.kw.reduce((n, k) => (matches(k) ? n + 1 : n), 0),
-    }))
-    .filter((h) => h.score > 0)
-    .sort((a, b) => b.score - a.score)
+function splitLines(text: string): string[] {
+  if (text.length === 0) return []
+  return text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
 }
 
-export function firstReference(hint: string): string {
-  const primary = matchRoute(hint)[0]?.key ?? 'tree'
-  if (primary === 'hook' && /\.so\b|\.dll\b|\.exe\b|\belf\b/i.test(hint)) return 'native/dynamic-analysis-frida.md'
-  return ROUTE_REF[primary] ?? 'toolbox/decision-tree.md'
-}
-
-export function renderRoute(hint: string): string {
-  const hits = matchRoute(hint)
-  let card: string
-  if (hits.length === 0) {
-    card = [
-      'PRIMARY: tree — 未命中已知信号，按分诊决策树处理',
-      '依据: 关键词无匹配；先读 references/toolbox/decision-tree.md',
-      'FIRST: read_reference("toolbox/decision-tree.md") — 决策树定类型后再动手',
-      '备选: skill_catalog 查看全目录',
-    ].join('\n')
-  } else {
-    const primary = hits[0]
-    const ref = firstReference(hint)
-    const lines = [
-      `PRIMARY: ${primary.key} — ${catalog[primary.key] ?? ''}`,
-      `依据: 命中关键词 ${hits.filter((_, i) => i < 3).length ? `"${hint.trim().slice(0, 40)}" → ${primary.why}` : primary.why}`,
-    ]
-    if (ref !== undefined) {
-      lines.push(`FIRST: read_reference("${ref}") — 读方法论再动手；本会话没读过参考时 record_finding 会拒绝结论`)
+function unquoteYaml(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.length >= 2) {
+    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+      try {
+        return JSON.parse(trimmed) as string
+      } catch {
+        return trimmed.slice(1, -1)
+      }
     }
-    lines.push(`NEXT: ${ROUTE_TOOL[primary.key] ?? 'toolbox(action=catalog/probe) → 外部专业工具 → save_evidence'} — 取得第一条可核查证据`)
-    if (hits.length > 1) {
-      lines.push(`备选: ${hits.slice(1, 4).map((h) => h.key).join(', ')}`)
+    if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
+      return trimmed.slice(1, -1).replace(/''/g, "'")
     }
-    card = lines.join('\n')
   }
-  // Advisory ledger: did the agent act on what earlier cards/hooks told it?
-  try {
-    const stats = renderAdvisoryStats(3)
-    if (stats) card += '\n\n' + stats
-  } catch {
-    // advisory ledger unavailable — card stays clean
-  }
-  card += `\nplaybook: ${playbookFor(hint)} (stage suggestions; not a gate)`
-  return card
+  return trimmed
 }
 
-const DOMAINS = ['toolbox', 'native', 'android', 'web', 'ai-security', 'malware', 'protocol', 'evidence']
+function parseInlineList(raw: string): string[] {
+  const inner = raw.trim().replace(/^\[/, '').replace(/\]$/, '')
+  if (!inner.trim()) return []
+  const items: string[] = []
+  let current = ''
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]
+    if (quote !== null) {
+      if (ch === '\\' && quote === '"' && i + 1 < inner.length) {
+        current += ch + inner[i + 1]
+        i++
+      } else if (ch === quote) {
+        current += ch
+        quote = null
+      } else {
+        current += ch
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      current += ch
+    } else if (ch === ',') {
+      const cleaned = unquoteYaml(current)
+      if (cleaned) items.push(cleaned)
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  const tail = unquoteYaml(current)
+  if (tail) items.push(tail)
+  return items
+}
 
+interface ParsedMarkdown {
+  title: string
+  domain: string
+  summary: string
+  tags: string[]
+  headings: string[]
+  lines: number
+}
 
-export function resolveReferenceFile(root: string, userPath?: string): string | null {
-  let cleaned = (userPath ?? '').trim().replace(/\\/g, '/')
-  cleaned = cleaned.replace(/^(\.\/|\/)+/, '')
+function parseMarkdown(relPath: string, raw: string): ParsedMarkdown {
+  const lines = splitLines(raw)
+  let bodyStart = 0
+  let title = ''
+  let domain = ''
+  let summary = ''
+  const tags: string[] = []
+
+  if (lines[0]?.trim() === '---') {
+    let fmEnd = -1
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i].trim() === '---') {
+        fmEnd = i
+        break
+      }
+    }
+    if (fmEnd > 0) {
+      bodyStart = fmEnd + 1
+      let inTagsList = false
+      for (let i = 1; i < fmEnd; i++) {
+        const line = lines[i]
+        if (inTagsList) {
+          const item = line.match(/^\s*-\s+(.+)$/)
+          if (item) {
+            const val = unquoteYaml(item[1])
+            if (val) tags.push(val)
+            continue
+          }
+          if (line.trim() !== '') inTagsList = false
+        }
+        const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/)
+        if (!kv) continue
+        const key = kv[1].toLowerCase()
+        const val = kv[2].trim()
+        if (key === 'title') title = unquoteYaml(val)
+        else if (key === 'domain') domain = unquoteYaml(val)
+        else if (key === 'summary') summary = unquoteYaml(val)
+        else if (key === 'tags') {
+          if (val.startsWith('[')) {
+            tags.push(...parseInlineList(val))
+          } else if (val === '') {
+            inTagsList = true
+          } else {
+            tags.push(...val.split(',').map((s) => unquoteYaml(s)).filter(Boolean))
+          }
+        }
+      }
+    }
+  }
+
+  const headings: string[] = []
+  let inCode = false
+  for (let i = bodyStart; i < lines.length; i++) {
+    const trimmed = lines[i].trim()
+    if (/^```/.test(trimmed)) {
+      inCode = !inCode
+      continue
+    }
+    if (inCode) continue
+    const h = trimmed.match(/^(#{1,2})\s+(.+)$/)
+    if (h) {
+      const text = h[2].replace(/\s+#+\s*$/, '').trim()
+      if (text) headings.push(text)
+    }
+  }
+
+  const fallbackDomain = relPath.includes('/') ? relPath.split('/')[0] : 'core'
+  const fallbackTitle = headings[0] ?? posix.basename(relPath, '.md')
+
+  return {
+    title: title || fallbackTitle,
+    domain: domain || fallbackDomain,
+    summary,
+    tags,
+    headings,
+    lines: lines.length,
+  }
+}
+
+function normalizeText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[-_./\\:()[\],&+!?'"`~|;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function compactText(raw: string): string {
+  return normalizeText(raw).replace(/\s+/g, '')
+}
+
+function extractTokens(norm: string): string[] {
+  const matches = norm.match(/[a-z0-9]+|[\u4e00-\u9fff]+/g)
+  return matches ? [...new Set(matches)] : []
+}
+
+function extractWordSet(norm: string): Set<string> {
+  return new Set(extractTokens(norm))
+}
+
+function extractCjkBigrams(tokens: string[]): string[] {
+  const bigrams: string[] = []
+  const seen = new Set(tokens)
+  for (const tok of tokens) {
+    if (!/^[\u4e00-\u9fff]+$/.test(tok) || tok.length < 3) continue
+    for (let i = 0; i <= tok.length - 2; i++) {
+      const bg = tok.slice(i, i + 2)
+      if (!seen.has(bg)) {
+        seen.add(bg)
+        bigrams.push(bg)
+      }
+    }
+  }
+  return bigrams
+}
+
+function isCjk(token: string): boolean {
+  return /^[\u4e00-\u9fff]+$/.test(token)
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function hasPhraseMatch(normHaystack: string, normNeedle: string): boolean {
+  if (!normNeedle || !normHaystack) return false
+  if (!normHaystack.includes(normNeedle)) return false
+  const startsAscii = /^[a-z0-9]/.test(normNeedle)
+  const endsAscii = /[a-z0-9]$/.test(normNeedle)
+  if (!startsAscii && !endsAscii) return true
+  const left = startsAscii ? '(?<![a-z0-9])' : ''
+  const right = endsAscii ? '(?![a-z0-9])' : ''
+  return new RegExp(`${left}${escapeRegex(normNeedle)}${right}`).test(normHaystack)
+}
+
+function buildIndexedRef(entry: RefEntry): IndexedRef {
+  const pathNoExt = entry.path.replace(/\.md$/i, '')
+  const normPath = normalizeText(pathNoExt)
+  const normTitle = normalizeText(entry.title)
+  const normTags = entry.tags.map(normalizeText).filter(Boolean)
+  const compactTags = entry.tags.map(compactText).filter(Boolean)
+  const normSummary = normalizeText(entry.summary)
+  const normHeadings = entry.headings.map(normalizeText).filter(Boolean)
+  const headingsJoined = normHeadings.join(' ')
+
+  return {
+    entry,
+    normPath,
+    compactPath: compactText(pathNoExt),
+    pathWords: extractWordSet(normPath),
+    normTitle,
+    compactTitle: compactText(entry.title),
+    titleWords: extractWordSet(normTitle),
+    normTags,
+    compactTags,
+    tagWords: extractWordSet(normTags.join(' ')),
+    normSummary,
+    compactSummary: compactText(entry.summary),
+    summaryWords: extractWordSet(normSummary),
+    headingsJoined,
+    compactHeadings: compactText(headingsJoined),
+    headingWords: extractWordSet(headingsJoined),
+    normDomain: entry.domain.toLowerCase(),
+  }
+}
+
+async function walkMarkdownFiles(refsDir: string, curDir: string, out: string[]): Promise<void> {
+  const entries = await readdir(curDir, { withFileTypes: true }).catch(() => null)
+  if (!entries) return
+
+  for (const dirent of entries) {
+    if (dirent.name.startsWith('.')) continue
+    const full = join(curDir, dirent.name)
+    if (dirent.isDirectory()) {
+      try {
+        assertWithinRoot(refsDir, full)
+      } catch {
+        continue
+      }
+      await walkMarkdownFiles(refsDir, full, out)
+    } else if (dirent.isFile() && dirent.name.toLowerCase().endsWith('.md')) {
+      try {
+        assertWithinRoot(refsDir, full)
+        out.push(full)
+      } catch {
+        // Ignore symlinks or paths escaping refsDir.
+      }
+    }
+  }
+}
+
+async function loadIndex(rootDir?: string): Promise<IndexedRef[]> {
+  const refsDir = resolveRefsRoot(rootDir)
+  const cached = indexCache.get(refsDir)
+  if (cached) return cached
+
+  const files: string[] = []
+  await walkMarkdownFiles(refsDir, refsDir, files)
+  files.sort()
+
+  const indexed: IndexedRef[] = []
+  for (const absPath of files) {
+    let raw: string
+    try {
+      raw = await readFile(absPath, 'utf8')
+    } catch {
+      continue
+    }
+    const relPath = relative(refsDir, absPath).split('\\').join('/')
+    const parsed = parseMarkdown(relPath, raw)
+    const entry: RefEntry = {
+      path: relPath,
+      domain: parsed.domain,
+      title: parsed.title,
+      summary: parsed.summary,
+      tags: parsed.tags,
+      headings: parsed.headings,
+      lines: parsed.lines,
+    }
+    indexed.push(buildIndexedRef(entry))
+  }
+
+  indexed.sort((a, b) => a.entry.path.localeCompare(b.entry.path))
+  indexCache.set(refsDir, indexed)
+  return indexed
+}
+
+export function clearReferenceCache(): void {
+  indexCache.clear()
+}
+
+export async function listReferences(rootDir?: string): Promise<RefEntry[]> {
+  const indexed = await loadIndex(rootDir)
+  return indexed.map((item) => item.entry)
+}
+
+function normalizeDomainFilter(domain?: string): string | undefined {
+  if (!domain) return undefined
+  const cleaned = domain.trim().toLowerCase()
+  if (!cleaned) return undefined
+  return DOMAIN_ALIASES[cleaned] ?? cleaned
+}
+
+function scoreEntry(
+  item: IndexedRef,
+  normQuery: string,
+  compactQuery: string,
+  tokens: string[],
+  bigrams: string[],
+): number {
+  let score = 0
+
+  // 1. Whole-query / phrase matches (highest precision signal)
+  if (normQuery) {
+    if (item.normTags.includes(normQuery) || (compactQuery && item.compactTags.includes(compactQuery))) {
+      score += 130
+    } else if (
+      item.normTags.some((t) => hasPhraseMatch(t, normQuery))
+      || (compactQuery.length >= 2 && item.compactTags.some((t) => t.includes(compactQuery)))
+    ) {
+      score += 75
+    }
+
+    if (item.normTitle === normQuery || (compactQuery && item.compactTitle === compactQuery)) {
+      score += 140
+    } else if (
+      hasPhraseMatch(item.normTitle, normQuery)
+      || (compactQuery.length >= 2 && isCjk(compactQuery) && item.compactTitle.includes(compactQuery))
+    ) {
+      score += 100
+    }
+
+    if (hasPhraseMatch(item.normPath, normQuery) || (compactQuery.length >= 3 && item.compactPath.includes(compactQuery))) {
+      score += 85
+    }
+
+    if (
+      hasPhraseMatch(item.headingsJoined, normQuery)
+      || (compactQuery.length >= 2 && item.compactHeadings.includes(compactQuery))
+    ) {
+      score += 45
+    }
+
+    if (
+      hasPhraseMatch(item.normSummary, normQuery)
+      || (compactQuery.length >= 2 && item.compactSummary.includes(compactQuery))
+    ) {
+      score += 40
+    }
+  }
+
+  // 2. Per-token scoring (handles bilingual mixed queries like "SQL 注入" or "APK 脱壳")
+  let matchedTokens = 0
+  for (const tok of tokens) {
+    const cjk = isCjk(tok)
+    const allowSubstr = cjk || tok.length >= 4
+    let tokScore = 0
+
+    // Tags
+    if (item.normTags.includes(tok) || item.compactTags.includes(tok)) {
+      tokScore += 50
+    } else if (item.tagWords.has(tok)) {
+      tokScore += 32
+    } else if (allowSubstr && item.compactTags.some((t) => t.includes(tok))) {
+      tokScore += 18
+    }
+
+    // Title
+    if (item.titleWords.has(tok)) {
+      tokScore += 36
+    } else if (allowSubstr && (cjk ? item.compactTitle.includes(tok) : item.normTitle.includes(tok))) {
+      tokScore += 16
+    }
+
+    // Path
+    if (item.pathWords.has(tok)) {
+      tokScore += 28
+    } else if (allowSubstr && item.compactPath.includes(tok)) {
+      tokScore += 14
+    }
+
+    // Headings
+    if (item.headingWords.has(tok)) {
+      tokScore += 18
+    } else if (allowSubstr && (cjk ? item.compactHeadings.includes(tok) : item.headingsJoined.includes(tok))) {
+      tokScore += 9
+    }
+
+    // Summary
+    if (item.summaryWords.has(tok)) {
+      tokScore += 14
+    } else if (allowSubstr && (cjk ? item.compactSummary.includes(tok) : item.normSummary.includes(tok))) {
+      tokScore += 7
+    }
+
+    // Domain exact match
+    if (item.normDomain === tok || DOMAIN_ALIASES[tok] === item.normDomain) {
+      tokScore += 14
+    }
+
+    if (tokScore > 0) {
+      matchedTokens++
+      score += tokScore
+    }
+  }
+
+  // 3. CJK bigram boost for compound spaceless Chinese queries (e.g. "安卓脱壳")
+  let bigramBoost = 0
+  for (const bg of bigrams) {
+    if (item.normTags.includes(bg) || item.compactTags.includes(bg)) bigramBoost += 22
+    else if (item.compactTags.some((t) => t.includes(bg))) bigramBoost += 10
+    if (item.compactTitle.includes(bg)) bigramBoost += 12
+    if (item.compactHeadings.includes(bg)) bigramBoost += 6
+    if (item.compactSummary.includes(bg)) bigramBoost += 4
+  }
+  score += Math.min(bigramBoost, 90)
+
+  // 4. Multi-token coverage reward
+  if (tokens.length > 1 && matchedTokens > 0) {
+    const ratio = matchedTokens / tokens.length
+    score += Math.round(ratio * 40)
+    if (matchedTokens === tokens.length) {
+      score += 35
+    }
+  }
+
+  return score
+}
+
+function selectOverviewEntries(items: IndexedRef[], limit: number): RefEntry[] {
+  const byDomain = new Map<string, RefEntry[]>()
+  for (const item of items) {
+    const list = byDomain.get(item.entry.domain) ?? []
+    list.push(item.entry)
+    byDomain.set(item.entry.domain, list)
+  }
+
+  const out: RefEntry[] = []
+  const seen = new Set<string>()
+
+  // Always surface core overview docs first
+  const coreDocs = byDomain.get('core') ?? []
+  for (const doc of coreDocs) {
+    if (out.length >= limit) return out
+    out.push(doc)
+    seen.add(doc.path)
+  }
+
+  // Round-robin across remaining domains so all domains are represented
+  const orderedDomains = [
+    ...DOMAIN_ORDER.filter((d) => d !== 'core' && byDomain.has(d)),
+    ...[...byDomain.keys()].filter((d) => !DOMAIN_ORDER.includes(d)).sort(),
+  ]
+  const indices = new Map<string, number>(orderedDomains.map((d) => [d, 0]))
+  let progressed = true
+  while (out.length < limit && progressed) {
+    progressed = false
+    for (const d of orderedDomains) {
+      if (out.length >= limit) break
+      const list = byDomain.get(d) ?? []
+      const idx = indices.get(d) ?? 0
+      if (idx < list.length) {
+        const doc = list[idx]
+        indices.set(d, idx + 1)
+        if (!seen.has(doc.path)) {
+          seen.add(doc.path)
+          out.push(doc)
+        }
+        progressed = true
+      }
+    }
+  }
+
+  return out
+}
+
+export async function searchReferences(
+  query?: string,
+  domain?: string,
+  limit?: number,
+  rootDir?: string,
+): Promise<RefEntry[]> {
+  const all = await loadIndex(rootDir)
+  const domFilter = normalizeDomainFilter(domain)
+  const pool = domFilter ? all.filter((item) => item.normDomain === domFilter) : all
+
+  const rawQuery = (query ?? '').trim()
+  const normQuery = normalizeText(rawQuery)
+
+  if (!normQuery) {
+    if (domFilter) {
+      const cap = limit !== undefined && Number.isFinite(limit) && limit > 0
+        ? Math.min(Math.floor(limit), 100)
+        : 50
+      return pool.slice(0, cap).map((item) => item.entry)
+    }
+    const cap = limit !== undefined && Number.isFinite(limit) && limit > 0
+      ? Math.min(Math.floor(limit), 100)
+      : DEFAULT_OVERVIEW_LIMIT
+    return selectOverviewEntries(pool, cap)
+  }
+
+  const cap = limit !== undefined && Number.isFinite(limit) && limit > 0
+    ? Math.min(Math.floor(limit), 100)
+    : DEFAULT_SEARCH_LIMIT
+
+  const rawTokens = extractTokens(normQuery)
+  const filteredTokens = rawTokens.filter((t) => !STOP_WORDS.has(t))
+  const tokens = filteredTokens.length > 0 ? filteredTokens : rawTokens
+  const compactQuery = compactText(rawQuery)
+  const bigrams = extractCjkBigrams(tokens)
+
+  const scored: Array<{ item: IndexedRef; score: number }> = []
+  for (const item of pool) {
+    const score = scoreEntry(item, normQuery, compactQuery, tokens, bigrams)
+    if (score > 0) {
+      scored.push({ item, score })
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    if (a.item.entry.title.length !== b.item.entry.title.length) {
+      return a.item.entry.title.length - b.item.entry.title.length
+    }
+    return a.item.entry.path.localeCompare(b.item.entry.path)
+  })
+
+  return scored.slice(0, cap).map((s) => s.item.entry)
+}
+
+export async function readReference(
+  relPath: string,
+  offset?: number,
+  limit?: number,
+  rootDir?: string,
+): Promise<{ path: string; content: string; totalLines: number; offset: number; truncated: boolean } | { error: string }> {
+  if (typeof relPath !== 'string' || relPath.trim() === '') {
+    return { error: 'Reference path is required.' }
+  }
+
+  const startOffset = offset ?? 0
+  if (!Number.isSafeInteger(startOffset) || startOffset < 0) {
+    return { error: 'offset must be a non-negative integer.' }
+  }
+
+  const rawLimit = limit ?? DEFAULT_READ_LIMIT
+  if (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit) || rawLimit <= 0) {
+    return { error: 'limit must be a positive number.' }
+  }
+  const effectiveLimit = Math.min(Math.floor(rawLimit), MAX_READ_LIMIT)
+
+  let cleaned = relPath.trim().replace(/\\/g, '/')
+  if (cleaned.includes('\0') || /^[a-zA-Z]:/.test(cleaned)) {
+    return { error: 'Invalid reference path: path out of scope.' }
+  }
+
+  cleaned = cleaned.replace(/^(?:\.\/|\/)+/, '')
   if (cleaned.startsWith('references/')) {
     cleaned = cleaned.slice('references/'.length)
-  } else if (cleaned === 'references') {
-    cleaned = ''
   }
+  cleaned = cleaned.replace(/^(?:\.\/|\/)+/, '')
+
   if (!cleaned || cleaned === '.') {
-    cleaned = 'index.md'
+    return { error: 'Invalid reference path.' }
   }
-  cleaned = cleaned.replace(/^(@dsh-security\/|@helm-d\/)?skill-([a-z0-9_-]+)/, '$2')
 
-  const candidate = resolve(root, cleaned)
+  const withExt = cleaned.toLowerCase().endsWith('.md') ? cleaned : `${cleaned}.md`
+  const refsDir = resolveRefsRoot(rootDir)
+
+  let realRefsDir: string
+  let targetAbs: string
   try {
-    assertWithinRoot(candidate, root)
+    // Resolve canonical root and check both raw normalized path and .md candidate fail-closed.
+    realRefsDir = assertWithinRoot(refsDir, '.')
+    assertWithinRoot(refsDir, cleaned)
+    targetAbs = assertWithinRoot(refsDir, withExt)
   } catch {
-    return null
+    return { error: `Reference path out of scope: ${relPath}` }
   }
 
-  // Exact file or directory with index.md
-  if (existsSync(candidate)) {
-    try {
-      if (statSync(candidate).isDirectory()) {
-        const idx = resolve(candidate, 'index.md')
-        if (existsSync(idx)) return idx
-      } else {
-        return candidate
-      }
-    } catch {
-      return candidate
+  try {
+    const info = await stat(targetAbs)
+    if (!info.isFile()) {
+      return { error: `Reference is not a file: ${withExt}` }
+    }
+  } catch {
+    return { error: `Reference not found: ${withExt}` }
+  }
+
+  let raw: string
+  try {
+    raw = await readFile(targetAbs, 'utf8')
+  } catch (error) {
+    return { error: `Failed to read reference: ${error instanceof Error ? error.message : String(error)}` }
+  }
+
+  const lines = splitLines(raw)
+  const totalLines = lines.length
+  const canonicalPath = relative(realRefsDir, targetAbs).split('\\').join('/')
+
+  if (startOffset >= totalLines) {
+    return {
+      path: canonicalPath,
+      content: '',
+      totalLines,
+      offset: startOffset,
+      truncated: false,
     }
   }
 
-  // Without .md extension
-  if (!cleaned.endsWith('.md')) {
-    const withMd = resolve(root, cleaned + '.md')
-    if (existsSync(withMd)) return withMd
-  }
+  const slice = lines.slice(startOffset, startOffset + effectiveLimit)
+  const truncated = startOffset + slice.length < totalLines
 
-  // Flat filename fallback across domains
-  if (!cleaned.includes('/')) {
-    for (const d of DOMAINS) {
-      const sub = resolve(root, d, cleaned)
-      if (existsSync(sub)) return sub
-      if (!cleaned.endsWith('.md')) {
-        const subMd = resolve(root, d, cleaned + '.md')
-        if (existsSync(subMd)) return subMd
-      }
-    }
+  return {
+    path: canonicalPath,
+    content: slice.join('\n'),
+    totalLines,
+    offset: startOffset,
+    truncated,
   }
-
-  return null
 }
 
-const refRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '../references')
-
-export function registerRouterTools(ctx: Context): void {
+export function registerKnowledgeTools(ctx: any): void {
   ctx.tools.register(defineTool({
-    name: 'skill_catalog',
+    name: 'search_references',
     description:
-      'List available reference topics and when to read them. Call this when a task names a domain ' +
-      '(android/web/native/protocol/malware/ai/evidence) and you have not yet read that domain\'s docs this session.',
+      'Search curated security reference playbooks and checklists by English or Chinese keywords, ' +
+      'or list available docs by domain (core, web, native, mobile, protocol, malware, ai-security).',
     parameters: {
-      domain: { type: 'string', description: 'Optional domain filter.' },
+      query: {
+        type: 'string',
+        description: 'Optional keywords or phrase (EN or ZH), e.g. "SQL injection", "APK 脱壳", "Frida 17".',
+      },
+      domain: {
+        type: 'string',
+        description: 'Optional domain filter: core | web | native | mobile | protocol | malware | ai-security.',
+      },
+      limit: {
+        type: 'number',
+        description: 'Optional max results (default 8 for search, 20 for overview).',
+      },
     },
     output: { schema: { type: 'string' }, render: (_a: unknown, v: string) => [{ type: 'text', text: v }] },
-    async execute(args: { domain?: string }, exec?: { agent?: { id?: string } }) {
-      const { domain } = args
-      if (domain) return catalog[domain] ?? `unknown domain: ${domain}`
-      const entries = Object.entries(catalog).map(([k, v]) => `${k}: ${v}`)
-      entries.unshift(renderContract(getLevel(exec?.agent?.id)))
-      return entries.join('\n')
+    async execute(args: { query?: string; domain?: string; limit?: number }) {
+      const results = await searchReferences(args.query, args.domain, args.limit)
+      const all = await listReferences()
+
+      const counts = new Map<string, number>()
+      for (const entry of all) {
+        counts.set(entry.domain, (counts.get(entry.domain) ?? 0) + 1)
+      }
+      const domainSummary = [...counts.entries()]
+        .sort((a, b) => {
+          const ia = DOMAIN_ORDER.indexOf(a[0])
+          const ib = DOMAIN_ORDER.indexOf(b[0])
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0])
+        })
+        .map(([d, n]) => `${d}(${n})`)
+        .join(', ')
+
+      if (results.length === 0) {
+        return `No references matched. Available domains (${all.length} docs): ${domainSummary}.`
+      }
+
+      const lines: string[] = []
+      if (!args.query?.trim() && !args.domain?.trim()) {
+        lines.push(`Knowledge base (${all.length} docs): ${domainSummary}`)
+        lines.push('')
+      }
+      for (const entry of results) {
+        lines.push(`- ${entry.path} [${entry.domain}] — ${entry.title} (${entry.lines} lines)`)
+        if (entry.summary) lines.push(`  ${entry.summary}`)
+      }
+      return lines.join('\n')
     },
   }))
 
   ctx.tools.register(defineTool({
     name: 'read_reference',
     description:
-      'Read a reference doc BEFORE applying a technique from memory. Call route_task first — its card names the ' +
-      'doc to read. Use "index.md" for the master index with the task-routing table. Output limited to 200 lines ' +
-      'per call — use offset to continue. record_finding rejects conclusions from a session that never read one.',
+      'Read a curated reference doc by relative path (e.g. "web/sqli.md" or "web/sqli"). ' +
+      'Use search_references first if you do not know the exact path.',
     parameters: {
-      path: { type: 'string', required: true, description: 'Path relative to references/.' },
-      offset: { type: 'number', description: 'Line offset for pagination (default 0).' },
+      path: {
+        type: 'string',
+        required: true,
+        description: 'Path relative to references/ (leading ./, /, references/, and .md extension are optional).',
+      },
+      offset: {
+        type: 'number',
+        description: 'Optional 0-based line offset (default 0).',
+      },
+      limit: {
+        type: 'number',
+        description: 'Optional line count limit (default 400, max 600).',
+      },
     },
     output: { schema: { type: 'string' }, render: (_a: unknown, v: string) => [{ type: 'text', text: v }] },
-    async execute(args: { path: string; offset?: number }, exec?: { agent?: AgentLike }) {
-      const MVI_MAX = 200
-      const sessionId = exec?.agent?.id ?? exec?.agent?.session?.id
-      const offset = args.offset ?? 0
-      if (!Number.isSafeInteger(offset) || offset < 0) return 'REJECTED — offset must be a non-negative integer.'
-      const mvi = (text: string): string => {
-        const lines = text.split('\n')
-        if (offset >= lines.length) return `[offset ${offset} is beyond ${lines.length} lines]`
-        if (lines.length <= MVI_MAX && offset === 0) return text
-        const slice = lines.slice(offset, offset + MVI_MAX)
-        const header = offset > 0 ? `[… continued from line ${offset + 1}]\n` : ''
-        const footer = offset + slice.length < lines.length
-          ? `\n[truncated: ${lines.length} total lines, showing ${offset + 1}–${offset + slice.length}. read_reference(path, offset=${offset + MVI_MAX}) to continue]`
-          : ''
-        return header + slice.join('\n') + footer
+    async execute(args: { path: string; offset?: number; limit?: number }) {
+      const res = await readReference(args.path, args.offset, args.limit)
+      if ('error' in res) {
+        return `${res.error}\nUse search_references to discover available reference paths.`
       }
-      const receipt = (path: string, text: string): void => {
-        if (text.trim()) markReferencePage(sessionId, path, offset, text.split('\n').length, MVI_MAX)
-      }
-      const rel = (args.path ?? '').replace(/\\/g, '/').replace(/^\//, '').replace(/^references\//, '')
-      if (rel.split('/').includes('..')) return 'REJECTED — reference path out of scope.'
-      const raw = resolve(refRoot, args.path ?? '')
-      if (args.path && (args.path.startsWith('/') || /^[a-z]:[/\\]/i.test(args.path))) return 'REJECTED — reference path out of scope.'
-      assertWithinRoot(raw, refRoot)
-      const local = resolveReferenceFile(refRoot, args.path)
-      const sealed = local && existsSync(local) ? undefined : readSealedReference(rel)
-      if (sealed !== undefined) {
-        receipt(rel, sealed)
-        return mvi(sealed)
-      }
-      const sealedIndex = local ? undefined : readSealedReference(rel ? rel.replace(/\/?$/, '/index.md') : 'index.md')
-      if (sealedIndex !== undefined) {
-        receipt(rel.replace(/\/?$/, '/index.md'), sealedIndex)
-        return mvi(sealedIndex)
-      }
-      const target = local
-      if (target) {
-        assertWithinRoot(target, refRoot)
-        const text = await readTextSeam(ctx, target)
-        receipt(target.slice(refRoot.length + 1).replace(/\\/g, '/'), text)
-        return mvi(text)
-      }
-      try {
-        const text = await readTextSeam(ctx, raw)
-        receipt(raw.slice(refRoot.length + 1).replace(/\\/g, '/'), text)
-        return mvi(text)
-      } catch {
-        return [
-          `参考文档未找到: "${args.path}"`,
-          '可用领域索引:',
-          '- android/index.md (Android 逆向)',
-          '- native/index.md (Native/二进制与脱壳)',
-          '- web/index.md (Web 安全与渗透)',
-          '- ai-security/index.md (AI 安全与越狱防御)',
-          '- malware/index.md (恶意代码与威胁分析)',
-          '- protocol/index.md (网络协议与抓包分析)',
-          '- evidence/index.md (证据链与报告规范)',
-          '- toolbox/index.md (决策树与通用工具箱)',
-          '调用 read_reference(path: "index.md") 可查看总索引（任务路由 + 全量目录）。',
-        ].join('\n')
-      }
-    },
-  }))
-
-
-  ctx.tools.register(defineTool({
-    name: 'route_task',
-    description:
-      'Deterministic first-hop router: match the task hint against signal keywords, ' +
-      'return the PRIMARY route plus the reference doc to read FIRST and the tool for the opening evidence. ' +
-      'Call before touching an unfamiliar sample, then follow the card: read_reference, then the route tool.',
-    parameters: {
-      hint: { type: 'string', required: true, description: 'Short task description or sample filename.' },
-    },
-    output: { schema: { type: 'string' }, render: (_a: unknown, v: string) => [{ type: 'text', text: v }] },
-    async execute(args: { hint: string }, exec?: { agent?: AgentLike }) {
-      const card = renderRoute(args.hint ?? '')
-      const primary = matchRoute(args.hint ?? '')[0]?.key ?? 'tree'
-      const tool = primary ? ROUTE_TOOL[primary] : undefined
-      const ref = firstReference(args.hint ?? '')
-      const sessionId = exec?.agent?.id ?? exec?.agent?.session?.id
-      if (sessionId && primary) {
-        markRoutedReference(sessionId, ref)
-        submitAdvisory(sessionId, {
-          key: `route-read:${primary}`,
-          tier: 'recommended',
-          content: `PRIMARY=${primary} — 先 read_reference(${ref ?? 'index.md'})，再用 ${tool ?? 'toolbox 查找专业工具，保存原始输出到 Case'} 取得第一条证据。`,
-          proof: { kind: 'reference_loaded', path: ref },
-          withinTurns: 2,
-          trackOnly: true,
-        }, sessionEvents(exec?.agent, 'route_task').length)
-      }
-      return card
-    },
-  }))
-
-  ctx.tools.register(defineTool({
-    name: 'analysis_mode',
-    description:
-      'Get or set the analysis intensity level for this session: lite (quick triage), ' +
-      'full (standard flow, default), deep (full evidence chain). Ponytail-style ladder: ' +
-      'pick the shallowest rung that answers the task.',
-    parameters: {
-      level: { type: 'string', description: 'lite | full | deep. Omit to read the current contract.' },
-    },
-    output: { schema: { type: 'string' }, render: (_a: unknown, v: string) => [{ type: 'text', text: v }] },
-    async execute(args: { level?: string }, exec?: { agent?: { id?: string } }) {
-      const next = normalizeLevel(args.level)
-      const sessionId = exec?.agent?.id
-      if (next) setLevel(next, sessionId)
-      return renderContract(getLevel(sessionId))
+      const shownCount = res.content === '' ? 0 : res.content.split('\n').length
+      const header = res.offset > 0
+        ? `[${res.path} lines ${res.offset + 1}-${res.offset + shownCount} of ${res.totalLines}]\n`
+        : ''
+      const footer = res.truncated
+        ? `\n[truncated at line ${res.offset + shownCount}/${res.totalLines}; call read_reference(path="${res.path}", offset=${res.offset + shownCount}) to continue]`
+        : ''
+      return `${header}${res.content}${footer}`
     },
   }))
 }

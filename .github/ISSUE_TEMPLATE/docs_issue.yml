@@ -6,13 +6,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        参考文档共 362 篇，发现错误请给出可核对的定位；能附上验证命令或来源的优先处理。
+        发现文档或参考指南中的错误请给出可核对的定位；能附上验证命令或来源的优先处理。
 
   - type: input
     id: path
     attributes:
       label: 文件路径
-      description: 从仓库根开始，例如 packages/helmd/references/android/index.md
+      description: 从仓库根开始，例如 packages/helmd/references/mobile/android-unpacking.md
       placeholder: docs/install-troubleshooting.md
     validations:
       required: true

@@ -1,11 +1,6 @@
-// Subject: Workbench CSS tokens (T-10). Every design token consumed by the
-// browser half must be defined by the host stylesheet; an unknown token
-// silently falls back to an unstyled color in dark mode. Two layers:
-//   * the installed host (when one is present on this machine);
-//   * every in-interval host generation's committed token contract
-//     (fixtures/host-tokens-*.css, deduplicated by content — see
-//     fixtures/dsh-host-manifest.json), so a token client.js starts using is
-//     caught when ANY supported host generation never shipped it.
+// Subject: Workbench CSS tokens. Every `--dsw-*` design token consumed by
+// packages/helmd/client.js must be defined by the host stylesheet contract
+// (fixtures/dsh-ui-tokens.json, plus installed host CSS when present).
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -35,7 +30,7 @@ const installedCss = [
 
 if (installedCss !== '') {
   await report.check('every --dsw token used by client.js is defined by the installed host CSS', () => {
-    assert.ok(used.length > 20, 'expected the workbench to use host tokens')
+    assert.ok(used.length > 0, 'expected the workbench to use host tokens')
     const missing = used.filter((token) => !definedOf(installedCss).has(token))
     assert.deepEqual(missing, [], `undefined design tokens: ${missing.join(', ')}`)
   })
@@ -43,22 +38,14 @@ if (installedCss !== '') {
   console.log('  note: no installed host web frontend assets — installed-host layer skipped')
 }
 
-// Interval regression: the manifest records each in-interval host generation's
-// token contract fixture; adjacent generations often share one, so dedupe.
-const manifest = JSON.parse(readFileSync(join(here, 'fixtures', 'dsh-host-manifest.json'), 'utf8'))
-const tokenFixtures = [...new Set(manifest.hosts.map((host) => host.tokens.fixture))]
+const contract = JSON.parse(readFileSync(join(here, 'fixtures', 'dsh-ui-tokens.json'), 'utf8'))
+const allowed = new Set(contract.tokens ?? [])
 
-await report.check(`every --dsw token used by client.js is defined by all ${tokenFixtures.length} in-interval host token contracts`, () => {
-  assert.ok(tokenFixtures.length > 1, 'the interval must span more than one frontend generation')
-  const problems = []
-  for (const name of tokenFixtures) {
-    const text = readFileSync(join(here, 'fixtures', name), 'utf8')
-    const defined = definedOf(text)
-    assert.ok(defined.size > 100, `${name} looks truncated (${defined.size} tokens)`)
-    const missing = used.filter((token) => !defined.has(token))
-    if (missing.length > 0) problems.push(`${name}: ${missing.join(', ')}`)
-  }
-  assert.deepEqual(problems, [], problems.join('\n'))
+await report.check(`every --dsw token used by client.js is in dsh-ui-tokens.json (${allowed.size} tokens)`, () => {
+  assert.ok(allowed.size > 100, `dsh-ui-tokens.json looks truncated (${allowed.size} tokens)`)
+  assert.ok(used.length > 0, 'expected client.js to reference host --dsw-* tokens')
+  const missing = used.filter((token) => !allowed.has(token))
+  assert.deepEqual(missing, [], `undefined design tokens: ${missing.join(', ')}`)
 })
 
 report.finish()

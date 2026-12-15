@@ -1,24 +1,37 @@
-# PE/ELF 保护迹象：候选识别入口
+---
+title: PE/ELF Protection Detection Methodology
+domain: native
+tags: [packer, protection, entropy, upx, vmprotect, themida, ollvm, triage, 壳, 加壳, 保护识别, 脱壳, 熵]
+summary: Candidate-first triage card for PE/ELF packers, virtualizers, and obfuscators without jumping to blind unpacking.
+---
 
-> 本页是分诊入口，不是按产品名自动选工具的指令。先保存样本哈希、格式/架构、入口映射及目标问题；需要恢复代码时再读 `packer-handling.md`。不运行未经隔离的未知程序。
+# PE/ELF Protection Detection Methodology
 
-## 观察、解释、排除
+Use this triage card when a PE/ELF/Mach-O sample shows suspicious sections, high entropy, sparse imports, or packer signatures. Keep original samples read-only and never execute unknown binaries outside isolation.
 
-| 可观察线索 | 候选解释 | 必须排除或验证 |
+## 1. Signal -> Candidate -> Required Verification
+
+| Observable Signal | Candidate Explanation | Must Verify or Rule Out |
 |---|---|---|
-| `UPX!`、`.upx`、`.vmp`、Themida 等字符串/段名 | 对应家族或伪造签名 | PE/ELF 合法头、真实段/程序头映射、入口及写入/解码路径；单一匹配不确认产品或算法 |
-| 文件或局部高熵、少量导入 | 压缩/加密代码或资源、媒体文件、编译器布局 | 目标函数是否仍可定位；与入口/装载期数据流是否相关。阈值不是壳的证明 |
-| 入口 stub 对非文件代码区写入，之后转入目标区域 | 装载期变换或 JIT | 源/目标范围、页权限及控制转移，追踪器的覆盖是否有效 |
-| 调度器与高频间接跳转、字节码表 | 局部虚拟化或普通解释器 | 业务函数的输入输出边界、字节码使用者；不是整程序加壳的证明 |
-| 磁盘有函数但运行时字节不同 | 重定位、运行时补丁、自修改、监测器偏差 | 地址基址、页版本、输入和时间点；不同采集器交叉核验 |
+| `UPX!`, `.upx`, `.vmp`, `.themida`, `.winlice` names/strings | Known family or spoofed section/marker | Valid PE/ELF headers, real segment/section mappings, entry-point code flow; a name alone proves neither product nor algorithm |
+| High file/section entropy (>7.0) or few imports | Packed/encrypted code, compressed resources, media assets, or compiler layout | Check whether target functions are still statically visible and whether entry/loader reads the high-entropy region |
+| Entry stub writes to RX/RWX memory then jumps | Runtime unpacker, loader, or JIT | Source/target ranges, page permissions, control transfer, and observer coverage |
+| Large dispatcher loop + indirect jumps + bytecode table | Local virtualization (VMP/OLLVM-VM) or normal interpreter | Business function I/O boundaries and bytecode consumers; do not assume whole-binary packing |
+| Disk bytes differ from runtime memory | Relocations, IAT fixups, self-modifying code, or runtime patch | Base address, page timestamp, input state, and cross-check with an independent reader |
 
-用外部保护器识别工具（如 Detect It Easy / exepipe，宿主 shell 执行，原始输出 `save_evidence` 入链）取得签名和熵**候选**。工具输出不证明具体壳名、压缩算法、密钥、真实 OEP 或脱壳成功；没有签名也不能排除保护。不要根据 `.vmp` 直接“必须 Frida”、根据 `UPX_BySpra` 直接“静态不可能”，也不要在原文件上直接运行解包命令。把候选标为 `suspected`；独立布局/写入/转移证据才能标 `structural`；实际变换的原始记录或可验证离线复算才能标 `observed`。
+## 2. Classification Discipline
 
-## 决策出口
+Run external identifiers (`diec`, `rabin2 -I`, `readelf -S -l`, `objdump -p`) in the shell and save raw output with `save_evidence`. Grade protection claims strictly:
 
-- 目标代码可见：沿输入/输出做静态切片；行为声明用原程序正负对照验证。
-- 目标不可见但存在装载变换证据：读 `packer-handling.md`，记录静态障碍与两个不同的动态预测，检查运行隔离与观测器；不足则走静态变换切片。
-- 只有签名：优先查本构建映射和目标链，不触发解包/动态。
-- 运行失败或跟踪丢事件：标记未定，记录工具和环境故障，不将未观察到的行为当不存在。
+- **`suspected`**: Signature/section/entropy hint only. Never trigger `upx -d` or assume "Frida required" / "static impossible" from `suspected` alone.
+- **`structural`**: Confirmed section/program-header layout, entry RVA inside stub, or verified loader/import structure.
+- **`observed`**: Direct runtime write->execute trace or reproducible offline transformation/recomputation matching target bytes.
 
-可核实结果必须附样本身份、文件偏移/RVA 映射及 E-id。通用规则不包含某一壳的固定偏移或密钥。
+## 3. Decision Exits
+
+- **Target logic is statically visible**: Slice directly along target input/output; verify behavior with positive/negative controls on the original binary. High-entropy resources elsewhere do not change this.
+- **Target logic is hidden AND loader-transform evidence exists**: Read `native/packer-handling.md`; define a discriminating test, check isolation and observer calibration before running dynamically.
+- **Only a signature matched**: Inspect this build's headers, mappings, and entry stub first — do not blindly run an unpacker.
+- **Dynamic run crashes or misses events**: Mark inconclusive, log tool/environment failure, and fall back to bounded static stub slicing rather than claiming behavior is absent.
+
+Every verified claim must anchor to the sample SHA-256, file offset / RVA mapping, and saved `E-xxx` evidence IDs.

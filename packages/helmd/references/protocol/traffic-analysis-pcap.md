@@ -1,78 +1,270 @@
-# 流量分析与 PCAP 取证
+---
+title: "PCAP Traffic Analysis & Network Forensics"
+domain: protocol
+tags: [pcap, pcapng, wireshark, tshark, traffic, network, forensics, tls, dns, packet, capture, 流量分析, 抓包, 网络取证]
+summary: "Repair PCAPs, filter protocols in Wireshark/tshark, decrypt TLS with SSLKEYLOGFILE, detect DNS tunneling, and carve artifacts."
+---
 
-> 来源提炼: yaklang/hack-skills (traffic-analysis-pcap)
-> 覆盖 PCAP 修复、Wireshark 过滤、协议分析、数据提取、隐蔽信道检测、tshark 命令行
+# PCAP Traffic Analysis & Network Forensics
 
-## PCAP 修复与转换
-
-```bash
-pcapfix corrupted.pcap -o fixed.pcap          # 修复
-editcap -F pcap capture.pcapng capture.pcap    # pcapng→pcap
-mergecap -w merged.pcap f1.pcap f2.pcap        # 合并
-# magic: d4c3b2a1=pcap(LE) a1b2c3d4=pcap(BE) 0a0d0d0a=pcapng
-```
-
-## Wireshark 常用过滤
-
-```text
-ip.addr == 10.0.0.1 ; ip.src == 10.0.0.1 ; ip.dst == 10.0.0.1
-http ; dns ; tcp ; ftp ; smtp ; tls ; icmp ; arp
-tcp.stream eq 5 ; tcp.port == 80
-tcp.flags.syn == 1 && tcp.flags.ack == 0
-http.request.method == "POST" ; http.response.code >= 400
-http.request.uri contains "login"
-dns.qry.name contains "evil.com" ; dns.qry.type == 16
-tls.handshake.type == 1 ; tls.handshake.extensions.server_name
-frame contains "password" ; frame contains "flag{"
-```
-
-## 协议分析要点
-
-- HTTP: Follow TCP Stream、File→Export Objects→HTTP、`http.authbasic` 抓 base64 凭据。
-- HTTPS 解密: `SSLKEYLOGFILE` 环境变量导出浏览器预主密钥；Wireshark TLS 偏好加载；或 RSA 私钥(仅 RSA 密钥交换)。
-- DNS 隧道检测: 子域名>30 字符、TXT 记录高量、固定域名一致查询、Base32/64 子域、单主机高频。
-- FTP: 明文 USER/PASS，数据通道独立端口，Follow 数据流重建文件。
-- SMTP: Follow 流取 MAIL FROM/RCPT TO/DATA，MIME base64 解附件。
-- USB HID: `usb.transfer_type == 0x01`，8 字节 capdata 解码击键(byte[0]=修饰键, byte[2]=键码)。
-- WiFi: `airodump-ng` 抓 WPA handshake，`hcxpcapngtool` 转 hash，`hashcat -m 22000`。
-- ICMP exfil: `icmp && data.len > 48`、`icmp.type == 8`。
-
-## 数据提取
+## 1. PCAP REPAIR
 
 ```bash
-# 文件雕刻
+pcapfix corrupted.pcap -o fixed.pcap           # repair corrupted PCAP
+# Magic bytes: d4c3b2a1=pcap(LE), a1b2c3d4=pcap(BE), 0a0d0d0a=pcapng
+editcap -F pcap capture.pcapng capture.pcap    # convert pcapng→pcap
+mergecap -w merged.pcap file1.pcap file2.pcap  # merge captures
+```
+
+---
+
+## 2. WIRESHARK ESSENTIAL FILTERS
+
+### IP / Host Filters
+
+```
+ip.addr == 10.0.0.1                  # source or destination
+ip.src == 10.0.0.1                   # source only
+ip.dst == 10.0.0.1                   # destination only
+ip.addr == 10.0.0.0/24              # subnet
+!(ip.addr == 10.0.0.1)              # exclude host
+```
+
+### Protocol Filters
+
+```
+http                                  # all HTTP
+dns                                   # all DNS
+tcp                                   # all TCP
+ftp                                   # all FTP
+smtp                                  # all SMTP
+tls                                   # all TLS/SSL
+icmp                                  # all ICMP
+arp                                   # all ARP
+```
+
+### TCP / Stream
+
+```
+tcp.stream eq 5                       # follow specific TCP stream
+tcp.port == 80                        # traffic on port 80
+tcp.flags.syn == 1 && tcp.flags.ack == 0   # SYN packets (connection starts)
+tcp.analysis.retransmission           # retransmitted packets
+tcp.len > 0                           # packets with payload
+```
+
+### HTTP
+
+```
+http.request.method == "POST"         # POST requests
+http.request.method == "GET"          # GET requests
+http.response.code == 200             # successful responses
+http.response.code >= 400             # error responses
+http.request.uri contains "login"     # URI contains string
+http.host contains "target.com"       # specific host
+http.content_type contains "json"     # JSON responses
+http.cookie contains "session"        # session cookies
+http.request.full_uri                 # show full URIs (column)
+```
+
+### DNS
+
+```
+dns.qry.name contains "evil.com"     # specific domain queries
+dns.qry.type == 1                    # A records
+dns.qry.type == 28                   # AAAA records
+dns.qry.type == 16                   # TXT records
+dns.flags.response == 1              # DNS responses only
+dns.resp.len > 100                   # large DNS responses
+```
+
+### TLS
+
+```
+tls.handshake.type == 1              # Client Hello
+tls.handshake.type == 2              # Server Hello
+tls.handshake.extensions.server_name  # SNI (hostname)
+tls.handshake.type == 11             # Certificate
+```
+
+### Content Search
+
+```
+frame contains "password"             # search in raw bytes
+frame contains "flag{"                # CTF flag pattern
+tcp contains "admin"                  # search in TCP payload
+```
+
+---
+
+## 3. PROTOCOL ANALYSIS
+
+### HTTP — Follow Stream & Extract
+
+```
+Right-click packet → Follow → TCP Stream
+# Shows full HTTP request/response conversation
+
+# File extraction:
+# File → Export Objects → HTTP → Save All
+
+# Useful filters for credential hunting:
+http.request.method == "POST" && frame contains "password"
+http.request.method == "POST" && frame contains "login"
+http.authbasic                        # Basic auth (base64 encoded)
+```
+
+### HTTPS / TLS Decryption
+
+```bash
+# Method 1: SSLKEYLOGFILE (pre-master secrets from browser)
+# Set environment variable BEFORE opening browser:
+export SSLKEYLOGFILE=/tmp/sslkeys.log
+firefox https://target.com
+
+# Wireshark: Edit → Preferences → Protocols → TLS
+# → (Pre)-Master-Secret log filename: /tmp/sslkeys.log
+
+# Method 2: Server private key (for RSA key exchange only)
+# Wireshark: Edit → Preferences → Protocols → TLS → RSA keys list
+# → Add: IP, Port, Protocol, Key file (.pem)
+```
+
+### DNS — Tunneling Detection
+
+```bash
+# Indicators of DNS tunneling:
+# 1. Unusually long subdomain names (>30 chars)
+# 2. High volume of TXT record queries/responses
+# 3. Consistent query patterns to same domain
+# 4. Base32/Base64-like subdomain strings
+# 5. High query frequency from single host
+
+# Wireshark filter for suspicious DNS:
+dns.qry.name.len > 50                # long query names
+dns.qry.type == 16                   # TXT records (common for tunneling)
+dns.resp.len > 512                   # large DNS responses
+
+# tshark extraction:
+tshark -r capture.pcap -Y "dns.qry.type==16" -T fields -e dns.qry.name
+```
+
+### FTP — Credential & File Extraction
+
+```bash
+# FTP credentials (plaintext)
+# Filter: ftp.request.command == "USER" || ftp.request.command == "PASS"
+
+# FTP file transfer reconstruction:
+# FTP uses separate data channel (usually port 20 or dynamic)
+# Follow TCP stream of data connection to extract file
+
+# tshark:
+tshark -r capture.pcap -Y "ftp.request.command==USER || ftp.request.command==PASS" -T fields -e ftp.request.arg
+```
+
+### SMTP — Email Content Extraction
+
+```bash
+# Follow TCP stream → MAIL FROM/RCPT TO/DATA sections
+# Attachments: base64 in MIME → decode Content-Transfer-Encoding blocks
+# Filters:
+smtp.req.command == "AUTH"            # authentication (often base64)
+smtp contains "Content-Disposition: attachment"   # attachments
+```
+
+### USB — Keyboard HID Capture Decode
+
+```bash
+# USB HID keyboard traffic: interrupt transfers with 8-byte data
+# Filter: usb.transfer_type == 0x01
+
+# Extract keystrokes:
+tshark -r usb.pcap -Y "usb.capdata && usb.data_len == 8" -T fields -e usb.capdata > keystrokes.txt
+
+# HID keycode layout: byte[0]=modifier, byte[2]=keycode
+# 0x04=a..0x1d=z, 0x1e=1..0x27=0, 0x28=Enter, 0x2c=Space
+# Use Python/online HID decoder to convert keycodes → text
+```
+
+### WiFi — WPA Handshake
+
+```bash
+# Capture: airodump-ng --bssid AP_MAC -w capture wlan0mon
+# Convert + crack: hcxpcapngtool -o hash.hc22000 capture.pcap
+hashcat -m 22000 hash.hc22000 wordlist.txt
+# Deauth detection: wlan.fc.type_subtype == 0x0c
+```
+
+### ICMP — Data Exfiltration
+
+```bash
+# ICMP payload analysis
+# Normal ping: 32 or 64 bytes of pattern data
+# Exfiltration: meaningful data in ICMP payload
+
+# Filter:
+icmp && data.len > 48                 # unusual ICMP payload size
+icmp.type == 8                        # echo requests
+
+# Extract ICMP payloads:
+tshark -r capture.pcap -Y "icmp.type==8" -T fields -e data.data
+```
+
+---
+
+## 4. DATA EXTRACTION
+
+### File Carving
+
+```bash
+# Wireshark: File → Export Objects
+# Supported: HTTP, SMB, TFTP, IMF (email), DICOM
+
+# Manual from reassembled stream:
+# Follow TCP Stream → Show as Raw → Save As
+
+# binwalk on exported stream data
 binwalk -e exported_stream.bin
 foremost -i exported_stream.bin -o carved/
-# 凭据: ftp || telnet || http.authbasic || smtp || pop || imap
-# NTLM: ntlmssp.auth.username → user::domain:challenge:NTProofStr:blob → hashcat -m 5600
 ```
 
-隐蔽信道指标: DNS 长子域、ICMP 大载荷、HTTP 编码头、固定 beacon 间隔(C2)。统计: `tshark -q -z io,stat,1`、`-z conv,tcp`。
-
-## tshark 命令行
+### Credential Harvesting
 
 ```bash
-tshark -r cap.pcap -Y "http.request" -T fields -e http.host -e http.request.uri
-tshark -r cap.pcap -Y "dns.flags.response==0" -T fields -e dns.qry.name | sort -u
-tshark -r cap.pcap -Y "http.request.method==POST" -T fields -e http.file_data
-tshark -r cap.pcap -q -z io,phs          # 协议层级
-tshark -r cap.pcap -q -z conv,tcp        # 会话
-tshark -r cap.pcap -q -z endpoints,ip    # 端点
-tshark -r cap.pcap -q -z follow,tcp,ascii,0
-tshark -r cap.pcap --export-objects http,/tmp/exported/
+# Plaintext: ftp || telnet || http.authbasic || smtp || pop || imap
+# NTLM: ntlmssp.auth.username → extract challenge/response from NTLMSSP messages
+# Hash format: user::domain:challenge:NTProofStr:blob → hashcat -m 5600
 ```
 
-## 决策树
+### Covert Channel Detection
 
+Indicators: DNS with long subdomains, ICMP with large payloads, HTTP with encoded headers, regular beacon intervals (C2). Use `tshark -q -z io,stat,1` and `-z conv,tcp` for statistical anomaly detection.
+
+---
+
+## 5. NETWORKMINER
+
+```bash
+# Automated PCAP analysis: sudo apt install networkminer
+# Open PCAP → auto-extracts: Files, Images, Credentials, Sessions, DNS
+# Files tab: carved from HTTP/SMB/FTP | Credentials tab: plaintext creds
 ```
-PCAP 打不开 → xxd|head 查 magic → pcapfix / editcap
-概览 → io,phs + conv,tcp + endpoints,ip
-HTTP → Export Objects + POST/password 过滤 + Follow stream
-HTTPS → SSLKEYLOGFILE / RSA key
-DNS → 长子域/高 TXT → 隧道/exfil
-FTP/Telnet/SMTP → 明文凭据 + 文件/邮件重建
-USB → HID 击键解码
-WiFi → WPA handshake 破解 / deauth 检测
-ICMP → 大载荷 → exfil/隧道
-异常 → beacon 间隔(C2) / 异常端口(隐蔽信道)
+
+---
+
+## 6. TSHARK COMMAND-LINE ANALYSIS
+
+```bash
+tshark -r capture.pcap -Y "http.request" -T fields -e http.host -e http.request.uri
+tshark -r capture.pcap -Y "dns.flags.response==0" -T fields -e dns.qry.name | sort -u
+tshark -r capture.pcap -Y "http.request.method==POST" -T fields -e http.file_data
+tshark -r capture.pcap -q -z io,stat,1                # I/O graph
+tshark -r capture.pcap -q -z conv,tcp                  # TCP conversations
+tshark -r capture.pcap -q -z endpoints,ip              # IP endpoints
+tshark -r capture.pcap -q -z io,phs                    # protocol hierarchy
+tshark -r capture.pcap -q -z follow,tcp,ascii,0        # follow stream 0
+tshark -r capture.pcap --export-objects http,/tmp/exported/
 ```
+
+---

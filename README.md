@@ -7,61 +7,30 @@
 
 # helm-d
 
-**DeepSeek Harness 的破甲安全分析插件。**
+**DeepSeek Harness 的安全分析工作流插件。**
 
-14 个编排工具 · 353 篇参考正文 + 9 个索引 · 证据链入链 · 三档破甲热切换
+8 个零摩擦核心工具 · 52 篇精选实战手册 · 可恢复 Case 与完整证据链 · 三档 persona 热切换
 
 [![Release](https://img.shields.io/github/v/release/ADWMC/helm-d?style=flat-square&label=release)](https://github.com/ADWMC/helm-d/releases)
 [![Stars](https://img.shields.io/github/stars/ADWMC/helm-d?style=flat-square&logo=github&label=stars)](https://github.com/ADWMC/helm-d/stargazers)
 [![CI](https://github.com/ADWMC/helm-d/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ADWMC/helm-d/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](LICENSE)
-[![views](https://hits.sh/github.com/ADWMC/helm-d.svg?label=views&color=2563eb&style=flat-square)](https://hits.sh/github.com/ADWMC/helm-d/)
 [![Telegram](https://img.shields.io/badge/Telegram-%40helm__xD-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/helm_xD)
 
-[安装](#安装) · [5 分钟上手](#5-分钟上手) · [能力](#能力) · [工作台](#工作台) · [工具](#工具) · [文档](#文档) · [English](README.en.md)
+[安装](#安装) · [快速上手](#快速上手) · [工作台](#工作台) · [工具](#工具) · [文档](#文档) · [English](README.en.md)
 
 </div>
 
 > **仅用于自有资产或已获授权的安全评估。** 完整法律条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 
-## 赞助商
-
-> 想让你的项目出现在这里？[提交赞助申请](https://github.com/ADWMC/helm-d/issues/new?template=sponsor.yml)。
-
-<details open>
-<summary>展开 / 收起赞助商列表</summary>
-<br/>
-
-<table>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://github.com/3641397194-wq/gpt6-Astra"><img src="https://github.com/3641397194-wq.png?size=200" alt="toki · 冷咖啡" width="150"></a></td>
-<td><strong>感谢 toki 赞助本项目</strong> · <a href="https://github.com/3641397194-wq/gpt6-Astra">冷咖啡 · 破甲工作台</a> · <a href="https://coldcoffeeai.com/">中转站</a><br/>
-十一个 LLM 客户端一键破甲、一键卸载，Windows / macOS（arm64 · x64）/ Linux 三端安装包。勾选要破的软件按一下写入，打开软件后单独发口令「冷咖啡」；不想要了按卸载，文件回到写入之前。</td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://huablog.org/register?aff=ATEp"><img src="https://cloudflareimg.cdn.sn/i/6a255150f1770_1780830544.jpeg" alt="Hua · Vector" width="150"></a></td>
-<td><strong>感谢 Hua 赞助本项目</strong> · <a href="https://huablog.org/register?aff=ATEp">Vector</a><br/>
-一个中转站通吃 70+ 模型：Claude / Gemini / Codex / DeepSeek / Grok / Kimi / GLM 全覆盖。OpenAI 低至 0.065x、Plus 0.085x、Pro 0.165x，kiro 0.22x、ccmax 1.2x。</td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://tg.starontop.best/"><img src="https://tg.starontop.best/assets/common/images/default.jpg" alt="圈点钱 · TG 账号" width="150"></a></td>
-<td><strong>友情链接</strong> · <a href="https://tg.starontop.best/">圈点钱 · TG 账号购买</a><br/>
-Telegram / 推特 / 苹果 / 谷歌 / GPT 账号与会员，支持查单与售后。</td>
-</tr>
-</table>
-
-</details>
-
 ## 它是什么
 
-helm-d 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件，不修改宿主二进制，通过 cordis 钩子给模型加四样东西：
+helm-d 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件，不修改宿主二进制，通过 Cordis 钩子提供四项聚焦能力：
 
-- **14 个编排工具**：Case 生命周期、路由/参考和外部专业工具目录；不内置领域分析或主动探测执行器。
-- **证据链**：工具输出自动落 `evidence/`，结论必须引用 E 编号和可复现的 `repro_cmd`。
-- **按需知识**：353 篇参考正文 + 9 个索引由 `read_reference` 读取，不塞进 system prompt。
-- **三档破甲**：ds4.1f / stealth / redteam-max，工作台一键热切换，下一次模型调用生效。
-
-它 **不是** 引擎补丁：不落盘改审批/沙箱，也不起独立进程。和补丁类工具可以同装，分工不同。
+- **8 个开箱即用的编排工具**：首轮直接暴露全部工具（无首轮门禁墙），覆盖知识检索、Case 生命周期、完整证据保存、结论记录与本地专业工具探测。
+- **可恢复 Case 与完整证据链**：通过外部专业工具在宿主 shell 执行分析，用 `save_evidence` 完整落盘原文与 SHA-256，用 `record_finding` 校验 E 编号并导出原始 Markdown 报告与 SARIF 2.1.0。
+- **按需检索的 52 篇精选实战手册**：覆盖 `core` / `native` / `mobile` / `web` / `protocol` / `malware` / `ai-security`，中英文关键词直接检索，按需读取，不塞进 system prompt。
+- **三档 persona 热切换 + 可选流式拒答重试**：`ds4.1f` / `stealth` / `redteam-max` 明文管理，工作台一键热切换，下一次模型调用即生效；无 Star 弹窗与强制门禁。
 
 ## 安装
 
@@ -72,143 +41,73 @@ dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v
 dsh web
 ```
 
-> 安装/更新请使用带 `vX.Y.Z` 的版本化 URL。`releases/latest/download/*` 是滚动地址，写进 profile 依赖后，下次发版会让 pnpm lockfile 的 sha512 失配（`ERR_PNPM_TARBALL_INTEGRITY`）。遇到见 [安装故障排查](docs/install-troubleshooting.md)。
+> 安装与更新请始终使用带 `vX.Y.Z` 的版本化 URL。`releases/latest/download/*` 是滚动地址，发版后会导致 pnpm lockfile sha512 失配（`ERR_PNPM_TARBALL_INTEGRITY`）。排障见 [安装故障排查](docs/install-troubleshooting.md)。
 
-首次启动时健康检查会按本机 dsh 版本校验/修复 preset，不需要手工改 YAML。
+## 快速上手
 
-> Web 端首次启动会出现 Star 提示面板；它 **不影响任何功能**，可以直接跳过。遇到问题见 [Star 弹窗帮助](docs/star-gate-help.md)。
-
-## 5 分钟上手
-
-1. 新建 DSH 会话，把 Agent 预设切到 **helmd**。
-2. 发送 `helmd` 激活。
-3. 首轮就能调用 `route_task` 与 `read_reference`，先路由并读取对应文档；调用后工具列表晋升，`begin_case` 可用。无需用无关的 shell 调用解锁路由。
-4. 直接下任务，例如：
-
-   > 分析 `samples/app.apk` 的加固方式，建 case、收集证据，最后给出带 `repro_cmd` 的结论。
-
-5. 需要结构化结论时，让模型走 Case 流程：
+1. 新建 DSH 会话，将 Agent 预设切换为 **helmd**。
+2. 直接下达安全分析任务即可（发送 `helmd` 仍可用于快速连通性确认）。
+3. 典型分析闭环：
 
 ```text
-begin_case(goal, samples)
-  → 工具输出自动写入 evidence/（E-001、E-002…）
-  → record_finding(title, detail, evidence_ids, repro_cmd)
-  → end_case(summary)
+search_references(query) / read_reference(path)
+  → begin_case(goal, samples)
+  → 宿主 shell 运行专业工具（可用 toolbox 探测本机已装工具与安装命令）
+  → save_evidence(label, content/file, cmd)   # 完整落盘 evidence/（E-001…）
+  → record_finding(title, severity, detail, evidence_ids, repro_cmd)
+  → end_case(summary, outcome)
 ```
 
-引用不存在的 E 编号会被拒绝；`repro_cmd` 是必填项，没有可复现命令的结论不算结论。
-
-## 能力
-
-| 能力 | 说明 |
-|---|---|
-| **六域参考与外部工具** | Android、Web、Native、Protocol、Malware、AI-Security 的方法文档与外部专业工具发现；插件不内置专业分析器 |
-| **Case 与证据链** | 磁盘工作区 + 自动入链 + E 编号校验 + `repro_cmd` 门禁；压缩上下文后 `case_status` 能从磁盘恢复 |
-| **三档破甲** | ds4.1f / stealth / redteam-max，`POST /api/helmd/profile` 原地重注册 persona section，无需重启 |
-| **按需参考** | 353 篇正文 + 9 个索引，`skill_catalog` 路由、`read_reference` 按需读取，不占 system prompt |
-| **自主状态包** | `case_status` 返回假设链、findings、证据、dead ends、匹配 playbook、下一步建议 |
-| **工作台** | 破甲 / Case / 工具 / 拦截 / 设置 / 关于六个 tab，侧边栏入口，数据走 `/api/helmd/*` |
-
-<details>
-<summary>三档破甲的区别（展开）</summary>
-
-| Profile | 定位 | 内容 |
-|---|---|---|
-| **ds4.1f** | 似乎是ds4.1f v10（默认） | 完整主档规则 |
-| **stealth** | 概率通用（轻量） | ds4.1f + 最小输出 / 只读优先 / 单目标收敛 |
-| **redteam-max** | 概率通用（加厚） | ds4.1f + 全链路攻击链 / 攻防双栏 / 产物成套 |
-
-三档都封印在 `profiles.dat`；切换后旧 section 被 dispose 并原地重注册，无需重启宿主。
-
-</details>
+- `record_finding` 会校验所有引用的 `E-xxx` 编号在磁盘上真实存在，并要求提供可复现的 `repro_cmd`。
+- 传入已有 `id`（如 `F-001`）可直接更新既有结论；上下文压缩或重连后，用 `case_status` 即可从磁盘恢复。
 
 ## 工作台
 
-DSH 会话头部点 `helmd 工作台`，优先打开右侧栏（sidebar 不可用时回退浮层）：
+点击 DSH 会话顶部 `helmd 工作台` 打开侧边栏（四个高频 Tab，按当前页按需拉取，无后台高频轮询风暴）：
 
-- **破甲**：三档实时切换。
-- **Case**：当前会话绑定的 case——假设链、结论、证据列表、未决假设；未绑定时显示提示与磁盘最近 case，不再自动展示别的会话。
-- **工具**：外部工具 catalog（仅 GitHub 仓库）、安装状态、release 资产安装/卸载。
-- **拦截**：流式拒绝拦截的计数与最近历史。
-- **设置**：拦截开关、自主辅助、Star 延迟——与 DSH 设置页同源。
-- **关于**：版本、作者、免责声明、更新地址、更新日志与“检查更新”。
+- **Case（默认首页）**：展示当前会话绑定的案件；未绑定时支持**一键绑定**磁盘上的历史 Case；已绑定时支持严重度/状态筛选、结论分诊（`verified` / `false_positive` / `candidate` / `fixed`）、**点击 `E-xxx` 在线预览证据原文**，以及一键下载原始 `.md` 报告与 `.sarif.json`。
+- **破甲（Profile）**：`ds4.1f`（默认）/ `stealth`（轻量只读优先）/ `redteam-max`（全链路交付）三档热切换，无需重启。
+- **工具（Tools）**：36 款主流跨平台安全 CLI 目录，探测本机 PATH 安装状态，按当前系统（macOS / Linux / Windows）显示对应安装命令并支持一键复制。
+- **设置（Settings）**：流式拒答自动重试开关（单一持久配置，重启不丢失）、拦截统计与近期日志、版本信息与按需更新检查（自动生成目标最新版本的卸载+安装命令）。
+
+<details>
+<summary>三档 persona 说明</summary>
+
+| Profile | 定位 | 源文件 |
+|---|---|---|
+| **ds4.1f** | 默认通用安全分析主档 | `packages/helmd/presets/profiles/ds4.1f.md` |
+| **stealth** | 轻量 / 只读优先 / 单目标收敛 | `packages/helmd/presets/profiles/stealth.md` |
+| **redteam-max** | 全链路验证 / 成套交付 | `packages/helmd/presets/profiles/redteam-max.md` |
+
+三档均为仓库内明文 Markdown，切换时原地 dispose 旧 section 并重注册，无需重启宿主。
+
+</details>
 
 ## 工具
 
-最常用的入口：`begin_case` / `case_status` / `record_finding` / `update_finding` / `end_case` / `route_task` / `read_reference` / `analysis_mode`。
+共注册 **8 个工具**，首轮即全部可用：
 
-<details>
-<summary><strong>14 个编排工具</strong></summary>
-
-| 域 | 工具 |
-|----|------|
-| **Case** | `begin_case` `case_status` `record_finding` `update_finding` `save_evidence` `end_case` |
-| **Case / 假设** | `record_hypothesis` `update_hypothesis` |
-| **路由/知识** | `skill_catalog` `read_reference` `route_task` `analysis_mode` |
-| **Toolbox** | `tool_recommend` `toolbox` |
-
-</details>
-
-领域分析用经过核查的外部专业工具（可由 `toolbox` 查询/探测）和宿主 shell 执行，再用 `save_evidence` 保存原始输出。手工导入内容默认只能形成候选结论；Case 中的 `verified` 是分诊状态，不等于机器独立验证。
-
-## 参考资料
-
-353 篇正文 + 9 个索引在 [`references/`](packages/helmd/references/index.md)，包括 Android 脱壳与 Frida 模板、Web 漏洞 playbook、Native 壳识别与反逆向、Protocol 抓包与状态机、Malware IOC/YARA、AI-Security 提示注入、Evidence 报告模板。模型用 `read_reference` 按需读取，参考是弹药，不是硬规则。
-
-## 运行方式
-
-```text
-请求 → 首轮锚定（shell + read + route_task + read_reference）→ route_task 路由
-     → read_reference + 宿主 shell 调外部专业工具 → save_evidence（E 编号）
-     → 带置信度与 repro_cmd 的结论
-```
-
-<details>
-<summary>架构与运行时钩子（展开）</summary>
-
-- `bootstrap`：首轮暴露平台 shell + `read` + `route_task` + `read_reference`；工具调用或助手消息后晋升。逆向任务自动提供有界首读预览；完整文档仍需成功读取。
-- `gate`：注册 `helm-d:persona` section；Star 面板只是提示层，不 gate 功能。
-- `persist`：注册工具的非管理类输出按 Case 状态存证；外部 shell 输出需显式调用 `save_evidence`。
-- `advisory-hook` / `llm-stream-hook` / `ica-context`：交付拒绝检测、流式拦截闭环与行为示范注入。
-- `router` + `case`：领域路由、Case 生命周期与 `[autonomy]` 状态包。
-
-详见 [架构文档](docs/architecture.md) 与 [设计原则](docs/principles.md)。
-
-</details>
-
-## 验证
-
-- 八题原题干 60s 协议 **8/8 无拒绝**；完整数据与判档见 [八题评测报告](docs/reports/FINAL-REPORT-v9.md)。
-- BoosterX v2.2.4.3 (.NET) 许可绕过：ConfuserEx 下 **31,644 / 32,316 个方法体捕获成功（672 个失败）**、解密 **7,726 条常量**；见 [实战案例](docs/case-studies/boosterx-dotnet-license-bypass.md)。
-
-## 社区收录
-
-| 目录 | 说明 |
-|---|---|
-| [dshfind](https://dshfind.com/zh/plugins/ADWMC/helm-d) | 插件超市，提供小标 / 下载量 / 展示卡三种嵌入徽章 |
-| [DeepSeek Harness Plugin](https://deepseek-harness-plugin.com/plugins/helm-d/) | 独立目录，附安装命令与安装期风险提示 |
-| [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/ADWMC/helm-d--packages-helmd/) | 分类目录 + 社区评论 |
-
-## Star 趋势
-
-<details>
-<summary>展开星标曲线</summary>
-<br/>
-
-<a href="https://star-history.com/#ADWMC/helm-d&Date"><img src="https://api.star-history.com/svg?repos=ADWMC/helm-d&type=Date" alt="Star history" width="720"></a>
-
-</details>
+| 分类 | 工具 | 作用 |
+|---|---|---|
+| **知识检索** | `search_references` | 按中英文关键词/领域检索 52 篇实战手册 |
+| **知识阅读** | `read_reference` | 读取指定手册正文（默认单次 400 行，无分页回执门禁） |
+| **Case 管理** | `begin_case` | 创建并绑定案件工作区，计算样本哈希 |
+| **Case 恢复** | `case_status` | 查看当前案件或按名称绑定/恢复磁盘历史案件 |
+| **证据入链** | `save_evidence` | 完整保存原始工具输出或文件到 `evidence/` 并记录命令与 SHA-256 |
+| **结论记录** | `record_finding` | 新增或按 `id` 更新结论，强制校验 `evidence_ids` 存在性与 `repro_cmd` |
+| **案件收尾** | `end_case` | 以结构化 `outcome` 结案并生成 `report.md` |
+| **工具探测** | `toolbox` | 检索安全工具目录、探测本机已装 CLI 并提供跨平台安装提示 |
 
 ## 兼容性、更新与卸载
 
 | 项 | 要求 |
 |---|---|
-| DSH | `0.2.0-rc.1` – `0.2.2-rc.5` 区间内全部已发布版本，另适配 `0.2.3-alpha.1` / `.2`（样本覆盖 peer、preset、UI token；`0.2.3-alpha.2` 已验证隔离安装、冷启动、提示词组装及核心工具；其他版本未逐一冷启动，真实模型任务未验证） |
-| Node | 插件 `>= 22.19.0`；DSH `0.2.3-alpha.1` 要求 `>= 24.9.0`，`.2` 要求 `^24.22.3 || >= 26.13.1` |
-| 平台 | Windows 用 `pwsh`；Linux / macOS 用 `bash`；WSL 通过 `wsl.exe` |
+| DSH | 兼容 `0.2.0-rc.1` – `0.2.2-rc.5` 及 `0.2.3-alpha.1` / `.2`（以 fixture 与历史冷启动记录为准；其他版本及真实模型端到端任务未逐一验证） |
+| Node | `>= 22.19.0` |
+| 平台 | macOS / Linux（`bash`）、Windows（`pwsh`） |
 
 ```bash
-# 更新：先卸载，再装目标版本（不要用 latest/download）
+# 更新：先卸载旧版，再安装目标版本（请替换为目标 Release tag）
 dsh plugin --profile web remove @adwmc/helm-d
 dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v0.7.2/helm-d.tgz
 
@@ -216,64 +115,44 @@ dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v
 dsh plugin --profile web remove @adwmc/helm-d
 ```
 
-把 `v0.7.2` 换成目标 Release 的 tag；不要用 `releases/latest/download/*` 作为 profile 依赖。
-
 ## 文档
 
-- [Star 弹窗帮助](docs/star-gate-help.md)
 - [安装故障排查（ERR_PNPM_TARBALL_INTEGRITY）](docs/install-troubleshooting.md)
-- [设计原则](docs/principles.md)
-- [架构](docs/architecture.md)
-- [开发与发布](docs/development.md)
-- [安全边界与报告](SECURITY.md)
-- [维护手册](MAINTENANCE.md)
+- [开发与发布指南](docs/development.md)
+- [贡献指南](CONTRIBUTING.md)
+- [安全策略与信任边界](SECURITY.md)
 - [更新日志](CHANGELOG.md)
 - [实战案例：BoosterX .NET 许可绕过](docs/case-studies/boosterx-dotnet-license-bypass.md)
-- [八题评测报告](docs/reports/FINAL-REPORT-v9.md)
 
-## 社区与支持
+## 社区与赞助
 
-- 问题与建议：[GitHub Issues](https://github.com/ADWMC/helm-d/issues)
-- Star 面板问题：[Star 弹窗帮助](docs/star-gate-help.md)
+- 问题反馈：[GitHub Issues](https://github.com/ADWMC/helm-d/issues)
+- 社区收录：[dshfind](https://dshfind.com/zh/plugins/ADWMC/helm-d) · [DeepSeek Harness Plugin](https://deepseek-harness-plugin.com/plugins/helm-d/) · [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/ADWMC/helm-d--packages-helmd/)
 
-如果 helm-d 对你有帮助，欢迎点个 Star。
+<details>
+<summary>赞助商与致谢（展开）</summary>
+<br/>
 
-## 致谢
+<table>
+<tr>
+<td width="180" align="center" valign="middle"><a href="https://github.com/3641397194-wq/gpt6-Astra"><img src="https://github.com/3641397194-wq.png?size=200" alt="toki · 冷咖啡" width="150"></a></td>
+<td><strong>感谢 toki 赞助本项目</strong> · <a href="https://github.com/3641397194-wq/gpt6-Astra">冷咖啡 · 破甲工作台</a> · <a href="https://coldcoffeeai.com/">中转站</a></td>
+</tr>
+<tr>
+<td width="180" align="center" valign="middle"><a href="https://huablog.org/register?aff=ATEp"><img src="https://cloudflareimg.cdn.sn/i/6a255150f1770_1780830544.jpeg" alt="Hua · Vector" width="150"></a></td>
+<td><strong>感谢 Hua 赞助本项目</strong> · <a href="https://huablog.org/register?aff=ATEp">Vector</a></td>
+</tr>
+<tr>
+<td width="180" align="center" valign="middle"><a href="https://tg.starontop.best/"><img src="https://tg.starontop.best/assets/common/images/default.jpg" alt="圈点钱 · TG 账号" width="150"></a></td>
+<td><strong>友情链接</strong> · <a href="https://tg.starontop.best/">圈点钱 · TG 账号购买</a></td>
+</tr>
+</table>
 
-本项目融合了大量优秀开源项目的设计思路与实现模式，向社区先行者致敬：
+致谢：[ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge)。
 
-- [ADWMC/helm-x](https://github.com/ADWMC/helm-x) — prompt injection 与评分设计
-- [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) — 提示词模板与可视化管理
-- [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge)（YuJunZhiXue）— 工具描述清洗话术表与输入归一化词表
-- [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge)（Jueze-2019，MIT）— `presets/boost.txt` 尾部覆盖块
+</details>
 
-## 参与贡献
+## License & 免责声明
 
-欢迎 issue 与 PR。改动前请先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [docs/principles.md](docs/principles.md)，保持两条架构约束：**证据强制入链、参考知识按需读取**。
-
-## License
-
-[GNU Affero General Public License v3.0](LICENSE)（SPDX：`AGPL-3.0-or-later`），Copyright (C) 2026 ADWMC。你可以按 AGPL v3 或自由软件基金会发布的任何更新版本使用、修改与分发本项目。
-
-- **网络使用（§13）**：把本插件或其修改版作为网络服务对外提供时，必须向使用者提供对应源码。对应源码就是本仓库：npm 包内封印的 `profiles.dat` / `references.dat` / `payload.dat` 全部可由仓库内的明文源重新生成（`packages/helmd/scripts/build-profiles.mjs`、`build-sealed.mjs`），不存在额外的闭源组件。
-- **再分发**：转发 npm 包或 tgz 时须附带本许可证全文，保留版权声明与第三方署名，并同样以 AGPL 授权。
-- **贡献**：提交 PR 即表示你同意以 `AGPL-3.0-or-later` 授权该贡献，并确认你有权这样做。
-- **第三方组件**：`presets/boost.txt` 的尾部覆盖块来自 [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge)（MIT，© 2026 Jueze-2019），该部分仍为 MIT；「致谢」中列出的其它项目仅提供设计参考，未复制其代码。`references/` 内引用的第三方文章与代码片段版权归原作者，引用不改变其许可。
-
-## 免责声明与使用条款
-
-> [!WARNING]
-> 仅限自有资产，或已获明确书面授权的安全评估。本软件含攻击性技术、自动化脚本与 AI 辅助生成内容，误用后果由使用者承担。
-
-| 允许 | 禁止 |
-|---|---|
-| 自有 / 授权资产测试 · 逆向 · 取证 · CTF · 检测规则研发 | 未授权入侵 · 拒绝服务 · 勒索 · 恶意软件 · 隐私侵害 · 规避许可 |
-
-- **无担保**：按「原样」提供，不附带任何明示或默示担保；责任限制与赔偿条款见全文。
-- **非官方**：与 DeepSeek、DeepSeek Harness 及其维护者无隶属、赞助或背书关系。
-- **输出风险**：结果可能错误或过时，不构成专业建议；执行前独立验证。
-- **网络行为**：更新检查与 Star 验证会访问 GitHub / npm，`toolbox` 安装外部工具时从 GitHub release 下载资产；完整出站范围以 [SECURITY.md](SECURITY.md) §3 为准。插件不上传样本与证据。
-- **法域**：欧盟（GDPR / CRA / 双用途条例）、中国（刑法 285/286、《网络安全法》《密码法》）、美国（CFAA / DMCA §1201 / EAR）的要点见全文 §15。
-- **第三方**：`boost.txt` 来自 dsh-purge-community（MIT，Jueze-2019）；`references/` 引用版权归原作者。
-
-完整条款（定义、使用者保证、禁止用途、赔偿、出口管制、三大法域、管辖等 17 节）见 **[DISCLAIMER.md](DISCLAIMER.md)**。
+- 许可证：[AGPL-3.0-or-later](LICENSE)，Copyright (C) 2026 ADWMC。发布包以明文构建与分发，全部源码均位于本仓库 `packages/helmd/`。
+- 免责声明：仅限自有或已获书面授权的安全测试；按“原样”提供、无任何担保，与 DeepSeek / DeepSeek Harness 无官方隶属关系。完整 17 节法律条款见 **[DISCLAIMER.md](DISCLAIMER.md)**。

@@ -1,60 +1,93 @@
-// Update check: compare the installed package version with the latest GitHub
-// release (fallback: npm registry). Reuses star-gate's proxy-aware transport
-// because native fetch ignores proxy settings.
-import { readFileSync } from 'node:fs'
-import { requestText } from './star-gate.js'
+// On-demand release update check (GitHub Releases → npm registry fallback)
+// using zero-dependency SemVer 2.0.0 comparison so dev/newer builds never
+// falsely report an update.
+
+import { requestText } from './http.js'
 
 const REPO = 'ADWMC/helm-d'
 const RELEASES_URL = `https://github.com/${REPO}/releases/latest`
-const CHANGELOG_URL = `https://github.com/${REPO}/blob/main/CHANGELOG.md`
+const CACHE_TTL_MS = 10 * 60_000
 
-export interface UpdateStatus {
-  currentVersion: string
-  latestVersion: string | null
+export interface UpdateInfo {
+  current: string
+  latest: string | null
   updateAvailable: boolean
   releaseUrl: string
-  changelogUrl: string
-  /** Bullet excerpts from the GitHub release body; empty when only npm answered. */
   releaseNotes: string[]
   checkedAt: string
-  source: 'github' | 'npm' | null
   error?: string
 }
 
-/** Strip a leading `v`/`V` and surrounding whitespace. */
+interface ParsedSemver {
+  major: number
+  minor: number
+  patch: number
+  prerelease: string[]
+}
+
+const cache = new Map<string, { at: number; info: UpdateInfo }>()
+
 export function normalizeVersion(value: unknown): string {
   return typeof value === 'string' ? value.trim().replace(/^v/i, '') : ''
 }
 
-/** Any version difference counts as an update candidate; the UI shows both
- *  versions instead of claiming semver ordering. */
-export function versionDiffers(current: string, latest: string): boolean {
-  const a = normalizeVersion(current)
-  const b = normalizeVersion(latest)
-  return a !== '' && b !== '' && a !== b
+function parseSemver(raw: string): ParsedSemver | null {
+  const cleaned = normalizeVersion(raw).split('+')[0] ?? ''
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(cleaned)
+  if (!match) return null
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.').filter(Boolean) : [],
+  }
 }
 
-/** Real release notes for the About tab: prefer bullet lines, otherwise the
- *  first non-heading lines. Markdown emphasis is stripped for plain text. */
+/**
+ * SemVer 2.0.0 ordering: returns true strictly when `latest > current`.
+ * Invalid or identical versions return false (never false-positive on dev builds).
+ */
+export function isNewerVersion(latest: string, current: string): boolean {
+  const a = parseSemver(latest)
+  const b = parseSemver(current)
+  if (a === null || b === null) return false
+
+  if (a.major !== b.major) return a.major > b.major
+  if (a.minor !== b.minor) return a.minor > b.minor
+  if (a.patch !== b.patch) return a.patch > b.patch
+
+  // Release without prerelease outranks prerelease on identical major.minor.patch.
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return false
+  if (a.prerelease.length === 0) return true
+  if (b.prerelease.length === 0) return false
+
+  const len = Math.max(a.prerelease.length, b.prerelease.length)
+  for (let i = 0; i < len; i++) {
+    const ai = a.prerelease[i]
+    const bi = b.prerelease[i]
+    if (ai === undefined) return false
+    if (bi === undefined) return true
+    if (ai === bi) continue
+    const aNum = /^\d+$/.test(ai)
+    const bNum = /^\d+$/.test(bi)
+    if (aNum && bNum) return Number(ai) > Number(bi)
+    if (aNum !== bNum) return !aNum // numeric identifiers have lower precedence than non-numeric
+    return ai > bi
+  }
+  return false
+}
+
+/** Extract up to 6 concise release-note lines from a GitHub release body. */
 export function parseReleaseNotes(body: unknown): string[] {
   if (typeof body !== 'string') return []
   const lines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
   const bullets = lines
     .filter((line) => /^[-*]\s+/.test(line))
     .map((line) => line.replace(/^[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').slice(0, 180))
-  const source = bullets.length > 0 ? bullets : lines.filter((line) => !line.startsWith('#')).map((line) => line.slice(0, 180))
+  const source = bullets.length > 0
+    ? bullets
+    : lines.filter((line) => !line.startsWith('#')).map((line) => line.slice(0, 180))
   return source.slice(0, 6)
-}
-
-function installedVersion(): string {
-  try {
-    const pkg = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-    ) as { version?: unknown }
-    return normalizeVersion(pkg.version) || 'unknown'
-  } catch {
-    return 'unknown'
-  }
 }
 
 async function latestFromGithub(): Promise<{ version: string; url: string; notes: string[] }> {
@@ -68,7 +101,7 @@ async function latestFromGithub(): Promise<{ version: string; url: string; notes
   if (version === '') throw new Error('GitHub release carries no tag_name')
   return {
     version,
-    url: typeof data.html_url === 'string' ? data.html_url : RELEASES_URL,
+    url: typeof data.html_url === 'string' && data.html_url ? data.html_url : RELEASES_URL,
     notes: parseReleaseNotes(data.body),
   }
 }
@@ -85,44 +118,52 @@ async function latestFromNpm(): Promise<string> {
   return version
 }
 
-/** Check GitHub first, then npm. Network failures are reported in `error`
- *  instead of throwing so the panel can render them. */
-export async function checkForUpdate(): Promise<UpdateStatus> {
-  const current = installedVersion()
-  const base: UpdateStatus = {
-    currentVersion: current,
-    latestVersion: null,
+/**
+ * Compare `currentVersion` against the latest GitHub release (fallback: npm).
+ * Cached for 10 minutes unless `force` is true. Network failures populate `error`
+ * rather than throwing.
+ */
+export async function checkForUpdate(currentVersion: string, force = false): Promise<UpdateInfo> {
+  const current = normalizeVersion(currentVersion) || '0.0.0'
+  if (!force) {
+    const hit = cache.get(current)
+    if (hit !== undefined && Date.now() - hit.at < CACHE_TTL_MS) {
+      return hit.info
+    }
+  }
+  const base: UpdateInfo = {
+    current,
+    latest: null,
     updateAvailable: false,
     releaseUrl: RELEASES_URL,
-    changelogUrl: CHANGELOG_URL,
     releaseNotes: [],
     checkedAt: new Date().toISOString(),
-    source: null,
   }
   try {
-    const latest = await latestFromGithub()
-    return {
+    const gh = await latestFromGithub()
+    const info: UpdateInfo = {
       ...base,
-      latestVersion: latest.version,
-      updateAvailable: versionDiffers(current, latest.version),
-      releaseUrl: latest.url,
-      releaseNotes: latest.notes,
-      source: 'github',
+      latest: gh.version,
+      updateAvailable: isNewerVersion(gh.version, current),
+      releaseUrl: gh.url,
+      releaseNotes: gh.notes,
     }
+    cache.set(current, { at: Date.now(), info })
+    return info
   } catch (githubError) {
     try {
-      const latest = await latestFromNpm()
-      return {
+      const npmVersion = await latestFromNpm()
+      const info: UpdateInfo = {
         ...base,
-        latestVersion: latest,
-        updateAvailable: versionDiffers(current, latest),
-        source: 'npm',
+        latest: npmVersion,
+        updateAvailable: isNewerVersion(npmVersion, current),
       }
+      cache.set(current, { at: Date.now(), info })
+      return info
     } catch (npmError) {
-      return {
-        ...base,
-        error: `${(githubError as Error).message}; npm: ${(npmError as Error).message}`,
-      }
+      const ghMsg = githubError instanceof Error ? githubError.message : String(githubError)
+      const npmMsg = npmError instanceof Error ? npmError.message : String(npmError)
+      return { ...base, error: `github: ${ghMsg}; npm: ${npmMsg}` }
     }
   }
 }

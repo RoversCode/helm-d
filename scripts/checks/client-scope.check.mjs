@@ -1,8 +1,5 @@
 // Subject: helm-d's browser surfaces must not leak into sessions running a
-// different agent preset. The client module itself is injected globally, so
-// the isolation contract lives in three choices: keep the official
-// `agent-preset` seat, mount the star gate inside the helmd-only capsule, and
-// do not advertise the workbench tab in every session's guide.
+// different agent preset, and the retired Star Gate overlay must stay absent.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,12 +14,12 @@ await report.check('the header capsule does not shadow the official agent-preset
   assert.match(source, /id:\s*"helm-d:workbench"/, 'the workbench capsule needs its own id')
 })
 
-await report.check('the star gate is mounted only inside the helmd-only capsule', () => {
-  assert.ok(!/name:\s*"shell\.overlay"/.test(source), 'the gate must not register in the global shell overlay')
-  assert.match(source, /h\(HelmdGatePanel\)/, 'the gate must be rendered by the capsule')
+await report.check('star gate overlay and OAuth nag panel are completely absent', () => {
+  assert.ok(!/name:\s*"shell\.overlay"/.test(source), 'no global shell.overlay registration')
+  assert.ok(!/HelmdGatePanel|\/api\/helmd\/gate/.test(source), 'retired star-gate UI/routes must not appear')
 })
 
-await report.check('non-helmd sessions get no capsule and no guide entry', () => {
+await report.check('non-helmd sessions get no capsule and no global guide entry', () => {
   assert.match(source, /if \(preset !== "helmd"\) return null/, 'non-helmd must return null')
   assert.ok(!/guide:\s*\[/.test(source), 'the workbench tab must not be advertised globally')
 })

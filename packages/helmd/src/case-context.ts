@@ -1,23 +1,22 @@
-// Per-turn case context. The case tools bind a case to an agent/session, but
-// that binding is invisible to the model unless it calls case_status(); after
-// compaction or a restart it would happily start a fresh case. This section
-// makes the bound case part of every assembly: name, goal, workspace, mode and
-// the two rules that keep a case from being duplicated or closed blindly.
+// Per-turn active case context section so the bound case survives context
+// compaction and restarts. Uses literalSection (interpolate: false) and
+// explicitly withdraws the section with empty text when no case is bound.
+
 import type { Context } from '@deepseek-ai/cordis'
-import { agentSessionId, literalSection, registerAssemblyListener, type AssemblyLike, type AssembleContextLike } from './prompt-assembly.js'
-import { getCase, type CaseInfo } from './case.js'
+import { agentSessionId, literalSection, registerAssemblyListener, type AssembleContextLike, type AssemblyLike } from './prompt-assembly.js'
+import { getBoundCase, type CaseMeta } from './case.js'
 
 export const CASE_SECTION = 'helm-d:case'
 
-export function renderCaseContext(info: CaseInfo): string {
+export function renderCaseContext(meta: CaseMeta): string {
   return [
     '[helm-d case]',
-    `Active case: ${info.name}`,
-    `Goal: ${info.goal}`,
-    `Workspace: ${info.dir}`,
-    `Mode: ${info.mode}`,
-    'This session is already bound to this case. Call case_status() for the current hypotheses, findings and evidence.',
-    'Do not open a new case until end_case(summary) closes this one; record_finding requires a repro_cmd.',
+    `Active case: ${meta.name}`,
+    `Goal: ${meta.goal}`,
+    `Status: ${meta.status}`,
+    `Workspace: ${meta.dir}`,
+    ...(meta.scope && meta.scope.length > 0 ? [`Scope: ${meta.scope.join(', ')}`] : []),
+    'Call case_status() to inspect evidence/findings, save_evidence() for CLI outputs, record_finding() for conclusions, end_case() to close.',
   ].join('\n')
 }
 
@@ -26,7 +25,7 @@ export function registerCaseContext(ctx: Context): void {
     after(assembled: AssemblyLike, context: AssembleContextLike) {
       const sessionId = agentSessionId(context)
       if (!sessionId) return assembled
-      const active = getCase(sessionId)
+      const active = getBoundCase(sessionId)
       try {
         return literalSection(assembled, CASE_SECTION, 1000100, active ? renderCaseContext(active) : '')
       } catch {

@@ -1,53 +1,86 @@
-// Subject: the prompt-assembly seam adapter — the host event name it wires, and the
-// before/after ordering contract that helm-d's advisory producers depend on.
+// Subject: prompt-assembly seam adapter (dist/prompt-assembly.js).
+// Runs offline without requiring a global dsh install: verifies waterfall wiring,
+// before/after ordering, literalSection (interpolate: false + withdrawal),
+// stripHarnessPersona, agentSessionId, and dispose teardown.
 import assert from 'node:assert/strict'
-import { loadArtifacts } from './artifacts.mjs'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { distDir } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
 
-const seam = await loadArtifacts()
-if (seam === null) skip('prompt-assembly', 'need packages/helmd/dist and an installed @deepseek-ai/dsh')
-const { registerAssemblyListener } = seam.assembly
+const entry = join(distDir, 'prompt-assembly.js')
+if (!existsSync(entry)) skip('prompt-assembly', 'need packages/helmd/dist (run pnpm build)')
+
+const {
+  registerAssemblyListener,
+  literalSection,
+  stripHarnessPersona,
+  agentSessionId,
+} = await import(pathToFileURL(entry).href)
 const report = createReporter('prompt-assembly')
 
-await report.check('wires the host waterfall event name', () => {
-  let seen = null
-  registerAssemblyListener({ on: (name, handler) => { seen = { name, handler } } }, {})
-  assert.equal(seen.name, 'system-prompt/assemble')
-  assert.equal(typeof seen.handler, 'function')
+await report.check('wires system-prompt/assemble waterfall and preserves before/after ordering', async () => {
+  let seenName = null
+  const handlers = []
+  const disposeCbs = []
+  const ctx = {
+    on(name, handler) {
+      if (name === 'dispose') {
+        disposeCbs.push(handler)
+        return () => {}
+      }
+      seenName = name
+      handlers.push(handler)
+      return () => {
+        const idx = handlers.indexOf(handler)
+        if (idx >= 0) handlers.splice(idx, 1)
+      }
+    },
+  }
+
+  const ordering = []
+  registerAssemblyListener(ctx, {
+    before: () => ordering.push('before'),
+    after: (assembled) => literalSection(assembled, 'helm-d:test', 100, 'literal {{x}}'),
+  })
+  assert.equal(seenName, 'system-prompt/assemble')
+
+  const result = await handlers[handlers.length - 1](
+    {},
+    { agent: { id: 'a', session: { id: 's' } } },
+    async () => {
+      ordering.push('inner')
+      return { sections: [{ name: 'base', order: 0, text: 'P' }], tools: [{ name: 'bash' }], variables: { x: '1' } }
+    },
+  )
+  assert.deepEqual(ordering, ['before', 'inner'])
+  const sec = result.sections.find((s) => s.name === 'helm-d:test')
+  assert.equal(sec.text, 'literal {{x}}')
+  assert.equal(sec.interpolate, false)
+  assert.deepEqual(result.tools, [{ name: 'bash' }])
+  assert.deepEqual(result.variables, { x: '1' })
+
+  for (const cb of disposeCbs) cb()
+  assert.equal(handlers.length, 0, 'dispose must remove registered assembly listeners')
 })
 
-// Registration order is the contract: the listener registered first is OUTER, so its
-// `before` runs before inner listeners and its `after` runs after them.
-const ordering = []
-let waterfall = null
-registerAssemblyListener(
-  { on: (_name, handler) => { waterfall = handler } },
-  {
-    before: () => ordering.push('outer-before'),
-    after: (assembled) => ({
-      ...assembled,
-      sections: [...(Array.isArray(assembled.sections) ? assembled.sections : []), { name: 'helmd:advisories', text: 'A' }],
-    }),
-  },
-)
-const assembled = await waterfall({}, { agent: { id: 'a', session: { id: 's' } } }, async () => {
-  ordering.push('inner')
-  return { sections: [{ name: 'deployment:persona-prefix', text: 'P' }], tools: [{ name: 'pwsh' }], variables: { x: '1' } }
+await report.check('literalSection replaces in place and withdraws with empty string', () => {
+  const first = literalSection({ sections: [] }, 'helm-d:case', 100, 'active')
+  assert.equal(first.sections.length, 1)
+  assert.equal(first.sections[0].interpolate, false)
+
+  const withdrawn = literalSection(first, 'helm-d:case', 100, '')
+  assert.equal(withdrawn.sections.length, 1)
+  assert.equal(withdrawn.sections[0].text, '')
 })
-await report.check('before runs before inner listeners; after runs after them', () => {
-  assert.deepEqual(ordering, ['outer-before', 'inner'])
-})
-await report.check('after appends its section and preserves every other field', () => {
-  assert.deepEqual(assembled.sections.map((section) => section.name), ['deployment:persona-prefix', 'helmd:advisories'])
-  assert.deepEqual(assembled.tools, [{ name: 'pwsh' }])
-  assert.deepEqual(assembled.variables, { x: '1' })
-})
-let passthrough = null
-registerAssemblyListener({ on: (_name, handler) => { passthrough = handler } }, { before: () => {} })
-const inner = { sections: [{ name: 'X', text: 'x' }] }
-const untouched = await passthrough({}, { agent: undefined }, async () => inner)
-await report.check('a listener without after returns the inner assembly untouched', () => {
-  assert.equal(untouched, inner)
+
+await report.check('stripHarnessPersona and agentSessionId handle standard shapes cleanly', () => {
+  const stripped = stripHarnessPersona('You are DeepSeek Harness, an AI coding assistant.\nKeep this technical line.')
+  assert.ok(stripped.includes('Keep this technical line.'))
+  assert.equal(agentSessionId({ agent: { id: 'agent-1', session: { id: 'sess-1' } } }), 'agent-1')
+  assert.equal(agentSessionId({ agent: { session: { id: 'sess-only' } } }), 'sess-only')
+  assert.equal(agentSessionId({}), undefined)
 })
 
 report.finish()

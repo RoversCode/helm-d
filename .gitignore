@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tgz
+*.dat
 .DS_Store
 
 __pycache__/

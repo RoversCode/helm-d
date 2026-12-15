@@ -9,6 +9,23 @@
 > - `v0.1.4` 从未创建（tag / release / 本日志均无），版本线从 0.1.3 直接到 0.1.5。
 > - 2026-11-02 仓库公开历史被压平为单个"初始提交（历史归档）"提交，0.5.2 及更早的 tag 均指向该提交；这些版本的条目日期取自原私有历史，**不可再经 git 核验**，以 GitHub Releases 页面的 `published_at` 为准。
 
+## [Unreleased]（架构瘦身 · P0/P1 修复 · 体验重构）
+
+### 重构与精简
+
+- **工具面收敛（14 → 8，零首轮门禁）**：移除首轮 4 工具 `bootstrap` 墙，首轮即开放全部 8 个核心工具：`search_references`、`read_reference`、`begin_case`、`case_status`、`save_evidence`、`record_finding`（支持传 `id` 原地更新）、`end_case`（结构化 `outcome`）与 `toolbox`。移除 `skill_catalog`、`analysis_mode`、`record_hypothesis`、`update_hypothesis`、`update_finding`、`tool_recommend`。
+- **知识库深度精选与双语检索（365 篇 / 3.22 MB → 52 篇 / 326 KB）**：清除离题文档、重复拆篇与失效 `scripts/*.py` 引用，按 7 域整理为 52 篇 ≤300 行带 YAML frontmatter 的实战手册；以中英文全文评分检索 `search_references` 与单次 400 行无摩擦 `read_reference` 取代正则 `route_task`、44 KB 索引生成器与强制分页回执门禁。
+- **工作台与 HTTP API 精简（6 Tab / 22 路由 → 4 Tab / 12 路由）**：`client.js` 精简至 ~976 行，默认打开 `Case` 页，新增一键绑定磁盘历史案件、点击 `E-xxx` 在线预览证据、原始 `.md` / `.sarif.json` 文件下载、`Tools` 本机 PATH 探测 + 跨平台安装命令一键复制，以及按当前活跃页按需拉取（消除 9 接口 15 秒轮询风暴）。
+- **明文分发与跨平台打包**：移除 AES-GCM 封印（`payload.dat` / `references.dat` / `profiles.dat`、`build-sealed.mjs`、`build-profiles.mjs` 与 `.real/` 自解压），改由跨平台 `scripts/pack.mjs` 在独立 staging 目录生成明文 tarball（~216 KB），不再修改开发 `dist/` 或向 git 提交二进制 `.dat`。
+- **清理历史遗留与死资产**：删除 10 个废弃独立包（`packages/{bootstrap,router,toolbox,skill-*}`）、15 个不可达 TS 模块、80+ 个未发布领域脚本、空转 `persist.ts` 包装层、Star Gate 弹窗与后台 OAuth 轮询、`jailbreak-prompt-router` / `ica-context` / `tool-wash` / `advisory` / `autonomy`、`probe/`、一次性迁移脚本、重复文档（`MAINTENANCE.md` 等）及过时检查；7 份 209 KB Host CSS dump 压缩为 17.6 KB `dsh-ui-tokens.json`。
+
+### 修复
+
+- **Case 证据并发与完整性**：按 Case 串行化写入并采用排他创建/原子替换，修复首次并发 `saveEvidence` 分配重复 `E-001` 覆盖的问题；改为磁盘完整保存原始材料与完整 SHA-256（仅预览截断），去重改为读取 `.meta.json` 避免 O(N) 重算全部原文哈希。
+- **Settings 单一权威存储**：`saveSettings` 写盘失败时显式抛出错误（接口返回 HTTP 500）不再静默假成功；`health.ts` 启动时不再以默认值覆写 `settings.json`。
+- **工作台交互修复**：将 `CaseTab` 所有 React Hooks 提至条件返回之前修复 Hooks 顺序崩溃隐患；修复 `stickBottom` 切页强行滚底问题；修复 About/Settings 更新检查使用真实 SemVer 比较并生成目标最新版本更新命令；修复 `Case` 报告与 SARIF 导出返回原始文件与 `Content-Disposition: attachment`；移除 `isProtectionFinding` 无法标 `verified` 的死锁。
+- **更新脚本只读检查**：修复 `scripts/update.sh --check` 与 `scripts/update.ps1 -CheckOnly` 先清理旧目录再退出的副作用，移除指向不存在 `setup-preset` 的过时提示。
+
 ## [0.7.2] — 2026-12-14（证据链修复 · gpt-6x 移除 · references 对齐）
 
 ### 支持

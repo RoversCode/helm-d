@@ -1,73 +1,28 @@
+// Agent-plane entrypoint for @adwmc/helm-d/agent.
+// Mounts the plaintext persona, compact active-case context, optional stream
+// recovery hook, and all 8 tools (live from Turn 1 — zero bootstrap wall).
+
 import type { Context } from '@deepseek-ai/cordis'
-import { applyBootstrapFilter } from './bootstrap.js'
-import { applyDescriptionWash } from './tool-wash.js'
-import { registerAdvisoryHook } from './advisory-hook.js'
-import { registerReferencePreview } from './reference-preview.js'
-import { registerLlmStreamHook } from './llm-stream-hook.js'
-import { applyPersistenceWrap } from './persist.js'
-import { registerRouterTools } from './router.js'
-import { registerCaseflowTools } from './tools/caseflow.js'
+import { registerPersona } from './profile.js'
 import { registerCaseContext } from './case-context.js'
+import { registerStreamHook } from './llm-stream-hook.js'
+import { registerKnowledgeTools } from './router.js'
+import { registerCaseTools } from './tools/caseflow.js'
 import { registerToolboxTools } from './tools/toolbox.js'
-import { registerIcaContext } from './ica-context.js'
-import { registerGate } from './gate.js'
 
 export const name = 'helmd'
 export const inject = ['tools', 'systemPrompt']
 
-/** The host's native shell tool on this platform. Selecting one (instead of
- *  listing both) keeps the bootstrap anchor unambiguous when a machine has
- *  both bash and pwsh installed — on Linux, `win32` never enters the list. */
-const NATIVE_SHELL = process.platform === 'win32' ? 'pwsh' : 'bash'
-
 export function apply(ctx: Context): void {
-  // Description wash FIRST: normalize any "denial is final" tool wording before
-  // any domain tool registers (defensive layer — current helmd descriptions are clean).
-  const unwash = applyDescriptionWash(ctx)
-  // Persistence wrap covers registered tools; Case ledger operations opt out.
-  const unwrap = applyPersistenceWrap(ctx)
-  try {
-    // ICA context: behavior demonstrations as durable user-role snapshot (L2).
-    // Registered before everything else — it needs systemPrompt only.
-    registerIcaContext(ctx)
+  registerPersona(ctx)
+  registerCaseContext(ctx)
+  registerStreamHook(ctx)
 
-    // First request also exposes the reference router and reader: an invisible
-    // tool cannot be called merely because the persona asks for it.
-    applyBootstrapFilter(ctx, {
-      shellTools: [NATIVE_SHELL],
-      commonTools: ['read', 'route_task', 'read_reference'],
-      promoteOn: 'either',
-    })
-
-    // Advisory ledger: producers submit before the renderer runs its post-next render.
-    registerAdvisoryHook(ctx)
-    registerReferencePreview(ctx)
-    registerLlmStreamHook(ctx)
-
-    // Router tools: skill_catalog + read_reference + route_task + analysis_mode
-    registerRouterTools(ctx)
-
-
-    // Case lifecycle: begin_case / case_status / record_finding / save_evidence / end_case
-    registerCaseflowTools(ctx)
-    // Per-turn [helm-d case] section: the model sees the case it is bound to,
-    // not just a tool it may forget to call after compaction.
-    registerCaseContext(ctx)
-
-
-    // No home-grown domain analyzers or active probes in the runtime catalog.
-    // The operator uses installed specialist tools and stores their output in Case.
-    registerToolboxTools(ctx)
-  } finally {
-    unwrap()
-    unwash()
-  }
-
-  // Star gate LAST: the tools service is warm by now, and any gate failure
-  // must not take down the rest of the plugin (defensive registration inside).
-  try {
-    registerGate(ctx)
-  } catch (error) {
-    console.warn('[helmd] gate registration failed:', error instanceof Error ? error.message : error)
-  }
+  // All 8 tools available immediately from Turn 1:
+  //   Knowledge (2): search_references, read_reference
+  //   Case      (5): begin_case, case_status, save_evidence, record_finding, end_case
+  //   Toolbox   (1): toolbox
+  registerKnowledgeTools(ctx)
+  registerCaseTools(ctx)
+  registerToolboxTools(ctx)
 }

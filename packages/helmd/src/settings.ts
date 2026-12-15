@@ -1,78 +1,31 @@
-// Operator settings for helm-d runtime features.
-//
-// One store, two editors: the DSH settings page edits the composition row's
-// Config (applied at boot by the host row), and the workbench 设置 tab edits
-// this file directly through /api/helmd/settings. Boot always merges the row
-// config over the file, so the official settings form wins after a restart;
-// the workbench wins for the running process.
-//
-// Every consumer reads through loadSettings() so a missing/corrupt file falls
-// back to defaults instead of disabling the feature.
+// Operator runtime settings for helm-d.
+// Persisted atomically at $DSH_HOME/storages/helmd/settings.json.
+// Never overwritten silently at host boot; write errors propagate explicitly.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 
 export interface HelmdSettings {
   intercept: {
-    /** 流式拒绝拦截总开关（等价 HELMD_STREAM_MODE=off）。 */
+    /** Optional streaming refusal recovery switch (default enabled). */
     enabled: boolean
   }
-  advisory: {
-    /** case_status 是否附 [autonomy] 状态包。 */
-    autonomyPacket: boolean
-    /** 工具结果后的 L4-lite 下一步建议。 */
-    nextActionNudge: boolean
-    /** record_finding 前必须真实调用过 read_reference（防“假装读过文档”）。 */
-    requireDocRead: boolean
-    /** 引用证据至少一条是 Case 中带元数据的分析观察；不认证导入内容。 */
-    requireToolEvidence: boolean
-  }
-  star: {
-    /** Star 弹窗延迟秒数。 */
-    popupDelaySec: number
-  }
-  toolbox: {
-    /** 允许模型通过 toolbox 工具安装 catalog 内的 release（默认仅 UI/操作者安装）。 */
-    modelInstall: boolean
-  }
 }
 
-export const DEFAULT_SETTINGS: HelmdSettings = {
-  intercept: { enabled: true },
-  advisory: { autonomyPacket: true, nextActionNudge: true, requireDocRead: true, requireToolEvidence: true },
-  star: { popupDelaySec: 2 },
-  toolbox: { modelInstall: false },
-}
+export const DEFAULT_SETTINGS: Readonly<HelmdSettings> = Object.freeze({
+  intercept: Object.freeze({ enabled: true }),
+})
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-
-function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  const n = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(n)) return fallback
-  return Math.max(min, Math.min(max, Math.trunc(n)))
-}
-
-function clampBool(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback
-}
-
-function normalizeSettings(raw: unknown): HelmdSettings {
-  const src = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<string, any>
-  const intercept = (src.intercept !== null && typeof src.intercept === 'object' ? src.intercept : {}) as Record<string, any>
-  const advisory = (src.advisory !== null && typeof src.advisory === 'object' ? src.advisory : {}) as Record<string, any>
-  const star = (src.star !== null && typeof src.star === 'object' ? src.star : {}) as Record<string, any>
-  const d = DEFAULT_SETTINGS
+export function normalizeSettings(raw: unknown): HelmdSettings {
+  const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const intercept = src.intercept !== null && typeof src.intercept === 'object'
+    ? (src.intercept as Record<string, unknown>)
+    : {}
   return {
-    intercept: { enabled: clampBool(intercept.enabled, d.intercept.enabled) },
-    advisory: {
-      autonomyPacket: clampBool(advisory.autonomyPacket, d.advisory.autonomyPacket),
-      nextActionNudge: clampBool(advisory.nextActionNudge, d.advisory.nextActionNudge),
-      requireDocRead: clampBool(advisory.requireDocRead, d.advisory.requireDocRead),
-      requireToolEvidence: clampBool(advisory.requireToolEvidence, d.advisory.requireToolEvidence),
+    intercept: {
+      enabled: typeof intercept.enabled === 'boolean' ? intercept.enabled : DEFAULT_SETTINGS.intercept.enabled,
     },
-    star: { popupDelaySec: clampNumber(star.popupDelaySec, 0, 60, d.star.popupDelaySec) },
-    toolbox: { modelInstall: clampBool(src.toolbox?.modelInstall, d.toolbox.modelInstall) },
   }
 }
 
@@ -86,27 +39,29 @@ export function loadSettings(): HelmdSettings {
   try {
     return normalizeSettings(JSON.parse(readFileSync(settingsPath(), 'utf8')))
   } catch {
-    return structuredClone(DEFAULT_SETTINGS) as Mutable<HelmdSettings>
+    return { intercept: { enabled: DEFAULT_SETTINGS.intercept.enabled } }
   }
 }
 
-/** Deep-merge a patch over the stored settings, clamp, and persist. */
+/** Merge `patch` over current settings, validate, and atomically persist. Throws on write failure. */
 export function saveSettings(patch: unknown): HelmdSettings {
-  const current = loadSettings() as Mutable<HelmdSettings>
-  const src = (patch !== null && typeof patch === 'object' ? patch : {}) as Record<string, any>
-  const merged = {
-    intercept: { ...current.intercept, ...(src.intercept !== null && typeof src.intercept === 'object' ? src.intercept : {}) },
-    advisory: { ...current.advisory, ...(src.advisory !== null && typeof src.advisory === 'object' ? src.advisory : {}) },
-    star: { ...current.star, ...(src.star !== null && typeof src.star === 'object' ? src.star : {}) },
-    toolbox: { ...current.toolbox, ...(src.toolbox !== null && typeof src.toolbox === 'object' ? src.toolbox : {}) },
-  }
-  const next = normalizeSettings(merged)
+  const current = loadSettings()
+  const src = patch !== null && typeof patch === 'object' ? (patch as Record<string, unknown>) : {}
+  const patchIntercept = src.intercept !== null && typeof src.intercept === 'object'
+    ? (src.intercept as Record<string, unknown>)
+    : {}
+  const next = normalizeSettings({
+    intercept: { ...current.intercept, ...patchIntercept },
+  })
+  const path = settingsPath()
+  mkdirSync(dirname(path), { recursive: true })
+  const temp = `${path}.${process.pid}.${Date.now()}.tmp`
   try {
-    const path = settingsPath()
-    mkdirSync(dirname(path), { recursive: true })
-    const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify(next, null, 2), 'utf8')
+    writeFileSync(temp, JSON.stringify(next, null, 2) + '\n', 'utf8')
     renameSync(temp, path)
-  } catch { /* read-only home: the merged value still governs this process */ }
+  } catch (error) {
+    try { unlinkSync(temp) } catch { /* ignore cleanup failure */ }
+    throw error instanceof Error ? error : new Error(String(error))
+  }
   return next
 }

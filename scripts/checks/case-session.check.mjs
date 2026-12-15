@@ -1,12 +1,10 @@
-// Subject: case ownership across sessions and restarts. The workbench used to
-// show the newest open case on disk, so a fresh session could display another
-// session's investigation; the model also forgot the binding after a restart.
-// This pins the session-keyed binding file and the per-turn prompt section.
+// Subject: per-session case ownership across sessions and restarts, safe named
+// recovery inside casesRoot, and the literal helm-d:case prompt section.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { distDir } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
@@ -16,80 +14,101 @@ const contextEntry = join(distDir, 'case-context.js')
 if (!existsSync(caseEntry) || !existsSync(contextEntry)) skip('case-session', 'need packages/helmd/dist (run pnpm build)')
 
 const home = mkdtempSync(join(tmpdir(), 'helmd-case-session-'))
+const savedEnv = { DSH_HOME: process.env.DSH_HOME, HELMD_CASES_DIR: process.env.HELMD_CASES_DIR }
 process.env.DSH_HOME = home
 process.env.HELMD_CASES_DIR = home
-const caseDir = join(home, 'helmd-cases', '2026-10-27-binding')
-mkdirSync(join(caseDir, 'evidence'), { recursive: true })
-writeFileSync(join(caseDir, 'CASE.md'), [
-  '# binding test',
-  '',
-  'status: open',
-  'goal: prove the case is session-bound',
-  'mode: full',
-  'route: reverse',
-  'scope: example.com',
-  '',
-].join('\n'))
 
-const { bindCase, getCase, unbindCase, findOpenCaseOnDisk, loadCaseInfoFromDisk } = await import(pathToFileURL(caseEntry).href)
-const { renderCaseContext } = await import(pathToFileURL(contextEntry).href)
-const info = { dir: caseDir, name: '2026-10-27-binding', goal: 'prove the case is session-bound', mode: 'full', route: 'reverse' }
+const {
+  bindCase,
+  bindCaseByName,
+  createCase,
+  getBoundCase,
+  listCasesOnDisk,
+  unbindCase,
+} = await import(pathToFileURL(caseEntry).href)
+const { CASE_SECTION, renderCaseContext, registerCaseContext } = await import(pathToFileURL(contextEntry).href)
 const report = createReporter('case-session')
 
-bindCase('sess-A', info)
-const bindingFile = join(home, 'storages', 'helmd', 'sessions', createHash('sha256').update('sess-A').digest('hex') + '.json')
+try {
+  const meta = await createCase({
+    goal: 'prove the case is session-bound',
+    name: 'binding-test',
+    scope: ['example.com'],
+    root: home,
+  })
+  bindCase('sess-A', meta)
+  const bindingFile = join(home, 'storages', 'helmd', 'sessions', createHash('sha256').update('sess-A').digest('hex') + '.json')
 
-await report.check('binding a case writes a session-keyed file and resolves for that session', () => {
-  assert.ok(existsSync(bindingFile), 'binding file was not written')
-  assert.equal(getCase('sess-A')?.name, info.name)
-})
+  await report.check('binding a case writes a session-keyed file and resolves for that session', () => {
+    assert.ok(existsSync(bindingFile), 'binding file was not written')
+    assert.equal(getBoundCase('sess-A')?.name, meta.name)
+    assert.deepEqual(getBoundCase('sess-A')?.scope, ['example.com'])
+  })
 
-await report.check('another session never sees the binding', () => {
-  assert.equal(getCase('sess-B'), undefined)
-})
+  await report.check('another session never sees the binding', () => {
+    assert.equal(getBoundCase('sess-B'), undefined)
+  })
 
-await report.check('open-case recovery restores scope and named recovery stays inside the case root', async () => {
-  assert.deepEqual((await findOpenCaseOnDisk(home))?.scope, ['example.com'])
-  assert.deepEqual((await loadCaseInfoFromDisk('2026-10-27-binding', home))?.scope, ['example.com'])
-  assert.equal(await loadCaseInfoFromDisk(caseDir, join(home, 'other-workspace')), undefined)
-  assert.equal(await loadCaseInfoFromDisk('../2026-10-27-binding', home), undefined)
-})
+  await report.check('named binding stays strictly inside casesRoot and rejects traversal', async () => {
+    const listed = await listCasesOnDisk(home)
+    assert.equal(listed.length, 1)
+    assert.equal(listed[0].name, meta.name)
 
-await report.check('a fresh module (host restart) reloads the binding from disk', async () => {
-  const fresh = await import(pathToFileURL(caseEntry).href + '?restart=' + Date.now())
-  assert.equal(fresh.getCase('sess-A')?.name, info.name)
-})
+    const rebound = await bindCaseByName('sess-C', meta.name, home)
+    assert.equal(rebound?.name, meta.name)
+    assert.deepEqual(rebound?.scope, ['example.com'])
+    unbindCase('sess-C')
 
-await report.check('the prompt section names the active case and its close/evidence rules', () => {
-  const text = renderCaseContext(info)
-  assert.match(text, /Active case: 2026-10-27-binding/)
-  assert.match(text, /prove the case is session-bound/)
-  assert.match(text, /case_status\(\)/)
-  assert.match(text, /end_case\(summary\)/)
-})
+    await assert.rejects(() => bindCaseByName('sess-C', '../' + meta.name, home), /out of scope/)
+    await assert.rejects(() => bindCaseByName('sess-C', meta.dir, join(home, 'other-workspace')), /out of scope/)
+    assert.equal(await bindCaseByName('sess-C', 'nonexistent-case-xyz', home), null)
+  })
 
-await report.check('the assembly listener injects the section only for the bound session', async () => {
-  const { registerCaseContext } = await import(pathToFileURL(contextEntry).href + '?wire=' + Date.now())
-  let assemble
-  const ctx = {
-    on(name, handler) {
-      if (name === 'system-prompt/assemble') assemble = handler
-      return () => {}
-    },
+  await report.check('a fresh module (host restart) reloads the binding from disk', async () => {
+    const fresh = await import(pathToFileURL(caseEntry).href + '?restart=' + Date.now())
+    assert.equal(fresh.getBoundCase('sess-A')?.name, meta.name)
+  })
+
+  await report.check('the prompt section names the active case and clean tools', () => {
+    const text = renderCaseContext(meta)
+    assert.match(text, new RegExp(`Active case: ${meta.name}`))
+    assert.match(text, /prove the case is session-bound/)
+    assert.match(text, /case_status\(\)/)
+    assert.match(text, /save_evidence\(\)/)
+    assert.match(text, /record_finding\(\)/)
+    assert.match(text, /end_case\(\)/)
+  })
+
+  await report.check('the assembly listener injects a literal section only for the bound session', async () => {
+    let assemble
+    const ctx = {
+      on(name, handler) {
+        if (name === 'system-prompt/assemble') assemble = handler
+        return () => {}
+      },
+    }
+    registerCaseContext(ctx)
+    assert.equal(typeof assemble, 'function', 'case context did not register an assembly listener')
+    const bound = await assemble({}, { agent: { id: 'sess-A' } }, async () => ({ sections: [] }))
+    const sec = bound.sections.find((s) => s.name === CASE_SECTION)
+    assert.ok(sec && sec.text.includes(meta.name))
+    assert.equal(sec.interpolate, false)
+
+    const other = await assemble({}, { agent: { id: 'sess-B' } }, async () => ({ sections: [] }))
+    assert.equal(other.sections.find((s) => s.name === CASE_SECTION)?.text, '')
+  })
+
+  await report.check('closing/unbinding removes the persisted binding', () => {
+    unbindCase('sess-A')
+    assert.equal(getBoundCase('sess-A'), undefined)
+    assert.equal(existsSync(bindingFile), false)
+  })
+} finally {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k]
+    else process.env[k] = v
   }
-  registerCaseContext(ctx)
-  assert.equal(typeof assemble, 'function', 'case context did not register an assembly listener')
-  const bound = await assemble({}, { agent: { id: 'sess-A' } }, async () => ({ sections: [] }))
-  assert.ok(bound.sections.some((s) => s.name === 'helm-d:case' && s.text.includes(info.name)))
-  const other = await assemble({}, { agent: { id: 'sess-B' } }, async () => ({ sections: [] }))
-  assert.equal(other.sections.find((s) => s.name === 'helm-d:case')?.text, '')
-})
+  rmSync(home, { recursive: true, force: true })
+}
 
-await report.check('closing/unbinding removes the persisted binding', () => {
-  unbindCase('sess-A')
-  assert.equal(getCase('sess-A'), undefined)
-  assert.equal(existsSync(bindingFile), false)
-})
-
-rmSync(home, { recursive: true, force: true })
 report.finish()

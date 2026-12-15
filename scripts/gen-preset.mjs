@@ -17,11 +17,11 @@
  *
  * so --check / the health card can tell WHICH side moved: a fingerprint mismatch
  * means the installed dsh upgraded (regenerate), a content mismatch with a
- * matching fingerprint means persona.txt or the file itself changed (re-sync).
+ * matching fingerprint means presets/profiles/ds4.1f.md or the file itself changed.
  *
- * Persona single source: packages/helmd/presets/persona.txt (repo) or
- * <bundle>/presets/persona.txt (installed bundle; resolved relative to this
- * script so the same file works in both layouts).
+ * Persona source: packages/helmd/presets/profiles/ds4.1f.md (repo) or
+ * <bundle>/presets/profiles/ds4.1f.md (installed bundle; resolved relative to
+ * this script so the same file works in both layouts).
  * Overridable host discovery env: DSH_HOST_STANDARD_YML
  * Overridable host version (fixture/tests with a bare standard file): DSH_HOST_VERSION
  *
@@ -58,21 +58,21 @@ for (let i = 0; i < process.argv.length - 1; i++) {
 }
 if (outArg !== null && outArg === '') throw new Error('--out requires a file or directory argument')
 
-// Persona search order: repo layout then installed-bundle layout. Sealed
-// installs intentionally omit persona.txt (it lives in profiles.dat), so a
-// missing source is not an error there: the generated patch carries an empty
-// persona prefix and only needs the activation marker for its sanity check.
+// Persona search order: repo layout then installed-bundle layout.
+// The generated patch carries an empty persona prefix (persona is mounted
+// dynamically via `helm-d:persona` from presets/profiles/*.md) and checks the
+// default profile only for its activation marker sanity.
 function findPersona() {
   const candidates = [
-    join(repoRoot, 'packages', 'helmd', 'presets', 'persona.txt'),
-    join(repoRoot, 'presets', 'persona.txt'),
+    join(repoRoot, 'packages', 'helmd', 'presets', 'profiles', 'ds4.1f.md'),
+    join(repoRoot, 'presets', 'profiles', 'ds4.1f.md'),
   ]
   for (const c of candidates) if (exists(c)) return c
   return null
 }
 const personaPath = findPersona()
 if (personaPath === null) {
-  console.error('note: persona.txt not shipped (sealed bundle); using the activation marker for preset sanity')
+  console.error('note: presets/profiles/ds4.1f.md not found; using the activation marker for preset sanity')
 }
 
 // Default output: the package-internal patch in BOTH layouts —
@@ -297,10 +297,10 @@ export function pluginRowIds(text) {
 }
 
 // ── transform ───────────────────────────────────────────────────────────────
-/** Render the persona row with an EMPTY prefix — v2 delivers the persona via
- *  the plugin's own systemPrompt section (helm-d:persona) sourced from the
- *  sealed profiles.dat. The row stays so the host row-id set is preserved and
- *  the deployment persona stays neutralized. */
+/** Render the persona row with an EMPTY prefix — helm-d delivers the active
+ *  persona via its own dynamic systemPrompt section (`helm-d:persona`, read
+ *  from `presets/profiles/*.md`). The row stays so the host row-id set is
+ *  preserved and the default host persona stays neutralized. */
 function renderPersonaRow(base) {
   const id = ' '.repeat(base)
   const key = ' '.repeat(base + 2)
@@ -442,14 +442,14 @@ function assertShape(hostText, out, personaText, base) {
   for (const probe of ['complete: false', 'includeRuntimeContext: false']) {
     if (!pBlock.includes(probe)) throw new Error(`persona row lost ${probe}`)
   }
-  // v2: the persona text ships ONLY inside the sealed profiles.dat — the patch
-  // must carry an EMPTY prefix. Any persona plaintext here is a distribution leak.
+  // Persona text is mounted dynamically at runtime from presets/profiles/*.md,
+  // so the preset patch must keep an EMPTY prefix.
   const LEAK_MARKERS = ['You are ' + 'luna', '## HARD ' + 'BOUNDS', '## SLANG ' + 'ROUTING']
   if (LEAK_MARKERS.some((marker) => pBlock.includes(marker))) {
-    throw new Error('persona plaintext leaked into the preset patch — v2 delivers the persona via the sealed profiles.dat, not the patch')
+    throw new Error('persona text leaked into the preset patch — persona is mounted dynamically from presets/profiles/*.md, not baked into the patch')
   }
-  if (!personaText.trim()) throw new Error('persona.txt is empty')
-  if (!personaText.includes('helmd ' + 'online')) throw new Error('persona source lost the activation line (profiles/ds4.1f.md sanity)')
+  if (!personaText.trim()) throw new Error('presets/profiles/ds4.1f.md is empty')
+  if (!personaText.includes('helmd ' + 'online')) throw new Error('persona source lost the activation line (presets/profiles/ds4.1f.md sanity)')
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -488,7 +488,7 @@ if (CHECK) {
     if (fp !== null && fp !== hostHash) {
       console.error(`HOST UPGRADED: ${p} was generated against dsh standard ${fp.slice(0, 12)}…;`)
       console.error(`  the installed host standard now hashes ${hostHash.slice(0, 12)}… — platform rows are stale.`)
-      console.error(`  regenerate: node ${process.argv[1]}  (or re-run repack / setup-preset)`)
+      console.error(`  regenerate: node ${process.argv[1]}  (or run pnpm pack)`)
     } else if (cur === null) {
       console.error(`NOT GENERATED: ${p} does not exist yet`)
     } else {

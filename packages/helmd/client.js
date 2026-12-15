@@ -2,1526 +2,984 @@ window.__ModuleLoader__.load({ id: "@adwmc/helm-d", factory: (require) => {
 var module = { exports: {} }; var exports = module.exports;
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 /**
- * helmd client module (browser half).
- *
- * 1. Session header action: Upgrades the helmd agent preset label into a
- *    native interactive capsule action button (Pill Action Button) via slot
- *    shadowing (`priority: -1`). Smoothly opens the security workbench in the
- *    right sidebar without navigating away, creating empty sessions, or reloading.
- * 2. Right sidebar workbench: Three-tab panel (armor profile / case / intercept)
- *    rendered from official slots and DSH theme tokens.
- *
- * Strictly adheres to DSH design tokens (--dsw-alias-*) and zero emojis.
+ * helmd browser workbench.
+ * 1. Session header capsule (`helm-d:workbench`, helmd sessions only).
+ * 2. Right-sidebar 4-tab workbench: Case (default) / 破甲 / 工具 / 设置.
+ * Pure React.createElement, verified DSH --dsw-* tokens only, zero emojis.
  */
 const React = require("react");
 const h = React.createElement;
 
-const NS = "helmd";
-
 function ChevronIcon(props) {
-	const open = props && props.open;
 	return h("svg", {
-		viewBox: "0 0 14 14", width: 14, height: 14, fill: "none",
-		stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
-		"aria-hidden": "true",
+		viewBox: "0 0 14 14", width: 14, height: 14, fill: "none", stroke: "currentColor",
+		strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true",
 		style: {
-			flex: "none",
-			color: "var(--dsw-alias-label-tertiary)",
-			transition: "transform .16s ease",
-			transform: open ? "rotate(180deg)" : "rotate(0deg)",
+			flex: "none", color: "var(--dsw-alias-label-tertiary)",
+			transition: "transform .16s ease", transform: props && props.open ? "rotate(180deg)" : "rotate(0deg)",
 		},
-	},
-		h("path", { d: "M3.5 5.25L7 8.75l3.5-3.5" }),
-	);
+	}, h("path", { d: "M3.5 5.25L7 8.75l3.5-3.5" }));
 }
 
-function CloseIcon(props) {
+function CloseIcon() {
 	return h("svg", {
-		viewBox: "0 0 14 14", width: 14, height: 14, fill: "none",
-		stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
-		"aria-hidden": "true",
-		style: {
-			flex: "none",
-			color: "var(--dsw-alias-label-tertiary)",
-		},
-	},
-		h("path", { d: "M3.5 3.5l7 7M10.5 3.5l-7 7" }),
-	);
+		viewBox: "0 0 14 14", width: 14, height: 14, fill: "none", stroke: "currentColor",
+		strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true",
+		style: { flex: "none", color: "var(--dsw-alias-label-tertiary)" },
+	}, h("path", { d: "M3.5 3.5l7 7M10.5 3.5l-7 7" }));
 }
 
-function IconAgentPreset(props) {
-	const size = (props && props.size) || 14;
-	return h("svg", {
-		width: size,
-		height: size,
-		viewBox: "0 0 16 16",
-		fill: "none",
-		className: props && props.className,
-		style: Object.assign({ flex: "none" }, props && props.style),
-	},
-		h("mask", { id: "mask0_helmd_preset_icon", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 16, height: 16 },
-			h("rect", { width: 16, height: 16, fill: "white" }),
-			h("circle", { cx: 7.9995, cy: 3.28319, r: 1.712, fill: "black" }),
-			h("circle", { cx: 3.51122, cy: 11.3855, r: 1.712, fill: "black" }),
-			h("circle", { cx: 12.4878, cy: 11.3855, r: 1.712, fill: "black" }),
-		),
-		h("path", {
-			mask: "url(#mask0_helmd_preset_icon)",
-			d: "M12.2881 11.0425C12.6002 11.3723 13.0413 11.5786 13.5312 11.5786L13.5342 11.5776C13.1476 12.3233 12.6119 12.9785 11.9639 13.5005C10.9327 14.3309 9.6199 14.8286 8.19336 14.8286C7.29864 14.8285 6.45056 14.6313 5.6875 14.2808C6.08309 14.0281 6.36707 13.6189 6.45215 13.1392C6.99022 13.3561 7.57767 13.476 8.19336 13.4761C9.30019 13.4761 10.3157 13.0915 11.1152 12.4478C11.5935 12.0626 11.9924 11.5848 12.2881 11.0425ZM4.14746 4.36475C4.25569 4.83228 4.55488 5.2247 4.95898 5.4585C4.07956 6.30639 3.53144 7.49605 3.53125 8.81396C3.53125 9.69534 3.77613 10.5202 4.20117 11.2231C3.74959 11.3817 3.38395 11.7232 3.19531 12.1597C2.5541 11.2032 2.17969 10.052 2.17969 8.81396C2.17989 7.05087 2.93868 5.4646 4.14746 4.36475ZM8.19336 2.80029C8.85717 2.80029 9.49784 2.90834 10.0967 3.10791C12.3237 3.85044 13.9725 5.86061 14.1846 8.28369C13.9832 8.20048 13.7627 8.15382 13.5312 8.15381C13.2802 8.15381 13.042 8.20907 12.8271 8.30615C12.6281 6.47264 11.3666 4.95616 9.66895 4.39014C9.2063 4.236 8.70989 4.15186 8.19336 4.15186C7.96112 4.15189 7.7329 4.16981 7.50977 4.20264C7.51947 4.12886 7.52637 4.05348 7.52637 3.97705C7.52628 3.56604 7.3811 3.18914 7.13965 2.89404C7.48183 2.83352 7.83381 2.80033 8.19336 2.80029Z",
-			fill: "currentColor",
-		}),
-		h("path", {
-			d: "M9.1123 3.28271C9.11205 2.66858 8.61322 2.17041 7.99902 2.17041C7.38504 2.17067 6.88697 2.66874 6.88672 3.28271C6.88672 3.89691 7.38489 4.39574 7.99902 4.396C8.61338 4.396 9.1123 3.89707 9.1123 3.28271ZM10.3115 3.28271C10.3115 4.55981 9.27612 5.59521 7.99902 5.59521C6.72214 5.59496 5.6875 4.55965 5.6875 3.28271C5.68776 2.00599 6.7223 0.971447 7.99902 0.971191C9.27596 0.971191 10.3113 2.00584 10.3115 3.28271Z",
-			fill: "currentColor",
-		}),
-		h("path", {
-			d: "M4.62402 11.385C4.62377 10.7709 4.12494 10.2727 3.51074 10.2727C2.89676 10.273 2.39869 10.771 2.39844 11.385C2.39844 11.9992 2.89661 12.498 3.51074 12.4983C4.1251 12.4983 4.62402 11.9994 4.62402 11.385ZM5.82324 11.385C5.82324 12.6621 4.78784 13.6975 3.51074 13.6975C2.23386 13.6973 1.19922 12.6619 1.19922 11.385C1.19947 10.1083 2.23402 9.07374 3.51074 9.07349C4.78768 9.07349 5.82299 10.1081 5.82324 11.385Z",
-			fill: "currentColor",
-		}),
-	);
-}
-
-// Brand mark shared by the header capsule and the right-sidebar tab. Same
-// geometry as assets/helm-d-{light,dark}.svg, cropped to its ink bounds so a
-// 14-16px UI slot shows the full Hd silhouette instead of a tiny glyph
-// floating in a 256px viewBox.
-let helmdMarkSeq = 0;
+var helmdMarkSeq = 0;
 function HelmdMark(props) {
-	const height = (props && props.height) || 16;
-	const width = Math.round(height * 206 / 168);
-	const maskId = React.useMemo(function () {
-		return "helmd-mark-crack-" + (++helmdMarkSeq);
-	}, []);
+	var height = (props && props.height) || 16;
+	var width = Math.round(height * 206 / 168);
+	var maskId = React.useMemo(function () { return "helmd-mark-crack-" + (++helmdMarkSeq); }, []);
 	return h("svg", {
-		width,
-		height,
-		viewBox: "20 44 206 168",
-		fill: "none",
-		className: props && props.className,
-		"aria-hidden": "true",
+		width: width, height: height, viewBox: "20 44 206 168", fill: "none",
+		className: props && props.className, "aria-hidden": "true",
 		style: Object.assign({ flex: "none", display: "block" }, props && props.style),
 	},
-		h("defs", null,
-			h("mask", { id: maskId, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 256, height: 256 },
-				h("rect", { width: 256, height: 256, fill: "#fff" }),
-				h("path", {
-					d: "M224 100 208 114 216 124 202 136",
-					fill: "none",
-					stroke: "#000",
-					strokeWidth: 8,
-					strokeLinecap: "round",
-					strokeLinejoin: "round",
-				}),
-			),
-		),
-		h("g", {
-			fill: "none",
-			stroke: "currentColor",
-			strokeWidth: 28,
-			strokeLinecap: "round",
-			strokeLinejoin: "round",
-		},
+		h("defs", null, h("mask", { id: maskId, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 256, height: 256 },
+			h("rect", { width: 256, height: 256, fill: "#fff" }),
+			h("path", { d: "M224 100 208 114 216 124 202 136", fill: "none", stroke: "#000", strokeWidth: 8, strokeLinecap: "round", strokeLinejoin: "round" })
+		)),
+		h("g", { fill: "none", stroke: "currentColor", strokeWidth: 28, strokeLinecap: "round", strokeLinejoin: "round" },
 			h("path", { d: "M38 60V196M94 60V196M38 128H94" }),
 			h("path", { d: "M208 60V196" }),
-			h("g", { mask: "url(#" + maskId + ")" },
-				h("path", { d: "M208 112C166 108 142 128 142 148C142 172 166 188 208 184" }),
-			),
+			h("g", { mask: "url(#" + maskId + ")" }, h("path", { d: "M208 112C166 108 142 128 142 148C142 172 166 188 208 184" })),
 			h("path", { d: "M164 134 180 148 164 162", strokeWidth: 12 }),
-			h("path", { d: "M184 162H198", strokeWidth: 12 }),
-		),
+			h("path", { d: "M184 162H198", strokeWidth: 12 })
+		)
 	);
+}
+
+function fallbackCopy(text) {
+	try {
+		var ta = document.createElement("textarea");
+		ta.value = text; ta.setAttribute("readonly", "readonly");
+		ta.style.position = "fixed"; ta.style.opacity = "0";
+		document.body.appendChild(ta); ta.select();
+		var ok = document.execCommand("copy");
+		document.body.removeChild(ta);
+		return !!ok;
+	} catch (e) { return false; }
+}
+
+function copyText(text) {
+	if (!text) return Promise.resolve(false);
+	if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+		return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
+	}
+	return Promise.resolve(fallbackCopy(text));
+}
+
+function fetchApi(url, init) {
+	return fetch(url, init).then(function (res) {
+		return res.text().then(function (raw) {
+			var parsed = null;
+			try { parsed = raw ? JSON.parse(raw) : null; } catch (e) {}
+			if (!res.ok || !parsed || !parsed.ok) {
+				var err = new Error((parsed && parsed.error) || ("HTTP " + res.status));
+				err.status = res.status;
+				throw err;
+			}
+			return parsed.data;
+		});
+	});
+}
+
+function postApi(url, body) {
+	return fetchApi(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+
+/** Per-tab request hook with AbortController, monotonic reqSeq, and optional visibility-gated polling. */
+function useApiData(url, deps, pollMs) {
+	var dataState = React.useState(null); var data = dataState[0]; var setData = dataState[1];
+	var loadState = React.useState(true); var loading = loadState[0]; var setLoading = loadState[1];
+	var errState = React.useState(""); var error = errState[0]; var setError = errState[1];
+	var tickState = React.useState(0); var localTick = tickState[0]; var setLocalTick = tickState[1];
+	var seqRef = React.useRef(0);
+
+	React.useEffect(function () {
+		if (!url) return;
+		var alive = true;
+		var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+		function run(silent) {
+			var seq = ++seqRef.current;
+			if (!silent) setLoading(true);
+			fetchApi(url, ctrl ? { signal: ctrl.signal } : undefined)
+				.then(function (payload) {
+					if (!alive || seq !== seqRef.current) return;
+					setData(payload); setError(""); setLoading(false);
+				})
+				.catch(function (err) {
+					if (!alive || seq !== seqRef.current || (err && err.name === "AbortError")) return;
+					setError(String((err && err.message) || err)); setLoading(false);
+				});
+		}
+		run(false);
+		var timer = pollMs ? setInterval(function () { if (document.visibilityState === "visible") run(true); }, pollMs) : null;
+		return function () { alive = false; if (timer) clearInterval(timer); if (ctrl) ctrl.abort(); };
+	}, [url, localTick].concat(deps || []));
+
+	return {
+		data: data, setData: setData, loading: loading, error: error,
+		reload: function () { setLocalTick(function (n) { return n + 1; }); },
+	};
 }
 
 exports.inject = ["slots", "sidebarRight", "sidebarRightTabs"];
 
 exports.apply = function apply(ctx) {
-	// --------------------------------------------------------------------------
-	// 1. Header Capsule Action Button: HelmdPresetCapsuleButton
-	//    Upgrades the header's helmd label into an interactive capsule button.
-	// --------------------------------------------------------------------------
-	//    Upgrades the header's helmd label into an interactive capsule button.
-	// --------------------------------------------------------------------------
+	// ── 1. Session Header Capsule Action ─────────────────────────
 	function HelmdPresetCapsuleButton(props) {
-		const preset = props.useSessions ? props.useSessions(function (state) {
-			const s = state.byId && state.byId[props.sessionId];
-			const val = s && s.projectionValues && s.projectionValues.agentPreset;
+		var preset = props.useSessions ? props.useSessions(function (state) {
+			var s = state.byId && state.byId[props.sessionId];
+			var val = s && s.projectionValues && s.projectionValues.agentPreset;
 			return typeof val === "string" ? val : undefined;
 		}) : undefined;
 
-		const [hovered, setHovered] = React.useState(false);
-		const [active, setActive] = React.useState(false);
-		const [open, setOpen] = React.useState(false);
-		const rootRef = React.useRef(null);
+		var hoveredState = React.useState(false); var hovered = hoveredState[0]; var setHovered = hoveredState[1];
+		var activeState = React.useState(false); var active = activeState[0]; var setActive = activeState[1];
+		var openState = React.useState(false); var open = openState[0]; var setOpen = openState[1];
+		var rootRef = React.useRef(null);
 
-		// Dismiss on outside click or Escape key
-		React.useEffect(() => {
+		React.useEffect(function () {
 			if (!open) return;
-			function handlePointerDown(e) {
-				if (rootRef.current && !rootRef.current.contains(e.target)) {
-					setOpen(false);
-				}
-			}
-			function handleKeyDown(e) {
-				if (e.key === "Escape") {
-					setOpen(false);
-				}
-			}
-			document.addEventListener("pointerdown", handlePointerDown, true);
-			document.addEventListener("keydown", handleKeyDown, true);
-			return () => {
-				document.removeEventListener("pointerdown", handlePointerDown, true);
-				document.removeEventListener("keydown", handleKeyDown, true);
-			};
+			function onDown(e) { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false); }
+			function onKey(e) { if (e.key === "Escape") setOpen(false); }
+			document.addEventListener("pointerdown", onDown, true);
+			document.addEventListener("keydown", onKey, true);
+			return function () { document.removeEventListener("pointerdown", onDown, true); document.removeEventListener("keydown", onKey, true); };
 		}, [open]);
 
-		// If no preset is associated, follow AgentPresetLabel contract and return null
 		if (preset === undefined) return null;
-
-		// Only helm-d sessions get a workbench capsule. Other presets keep the
-		// official AgentPresetLabel untouched: this registration deliberately
-		// uses its own id instead of shadowing `agent-preset`.
 		if (preset !== "helmd") return null;
 
-		// The right sidebar is the primary workbench surface. The popover is only
-		// a fallback for hosts without the sidebarRight service — opening both at
-		// once duplicated the whole panel over the conversation.
-		function handleToggleWorkbench(e) {
-			e.preventDefault();
-			e.stopPropagation();
-
-			const expandBtn = document.querySelector('[data-sidebar-right-expand]') ||
-			                  document.querySelector('button[aria-label="打开右侧边栏"]') ||
-			                  document.querySelector('button[aria-label="Open right sidebar"]');
-			if (expandBtn) {
-				try { expandBtn.click(); } catch (err) {}
-			}
-
-			const sid = props.sessionId;
-			const activateTab = () => {
-				let opened = false;
+		function handleToggle(e) {
+			e.preventDefault(); e.stopPropagation();
+			var expandBtn = document.querySelector("[data-sidebar-right-expand]")
+				|| document.querySelector('button[aria-label="打开右侧边栏"]')
+				|| document.querySelector('button[aria-label="Open right sidebar"]');
+			if (expandBtn) { try { expandBtn.click(); } catch (err) {} }
+			var sid = props.sessionId;
+			function activateTab() {
+				var opened = false;
 				if (ctx.sidebarRight) {
-					if (sid && typeof ctx.sidebarRight.openTabIn === "function") {
-						try { ctx.sidebarRight.openTabIn(sid, "eval"); opened = true; } catch (err) {}
-					}
-					if (typeof ctx.sidebarRight.openTab === "function") {
-						try { ctx.sidebarRight.openTab("eval"); opened = true; } catch (err) {}
-					}
-					if (typeof ctx.sidebarRight.isExpanded === "function" && !ctx.sidebarRight.isExpanded()) {
-						try {
-							if (typeof ctx.sidebarRight.toggleExpanded === "function") {
-								ctx.sidebarRight.toggleExpanded();
-								opened = true;
-							}
-						} catch (err) {}
+					if (sid && typeof ctx.sidebarRight.openTabIn === "function") { try { ctx.sidebarRight.openTabIn(sid, "eval"); opened = true; } catch (err) {} }
+					if (typeof ctx.sidebarRight.openTab === "function") { try { ctx.sidebarRight.openTab("eval"); opened = true; } catch (err) {} }
+					if (typeof ctx.sidebarRight.isExpanded === "function" && !ctx.sidebarRight.isExpanded() && typeof ctx.sidebarRight.toggleExpanded === "function") {
+						try { ctx.sidebarRight.toggleExpanded(); opened = true; } catch (err) {}
 					}
 				}
 				return opened;
-			};
-			if (activateTab()) {
-				setOpen(false);
-				return;
 			}
-			setOpen((prev) => !prev);
-			setTimeout(() => { if (activateTab()) setOpen(false); }, 80);
+			if (activateTab()) { setOpen(false); return; }
+			setOpen(function (prev) { return !prev; });
+			setTimeout(function () { if (activateTab()) setOpen(false); }, 80);
 		}
 
-		return h("div", {
-			ref: rootRef,
-			className: "helmd-capsule-wrapper",
-			style: { position: "relative", display: "inline-flex", alignItems: "center" },
-		},
+		return h("div", { ref: rootRef, className: "helmd-capsule-wrapper", style: { position: "relative", display: "inline-flex", alignItems: "center" } },
 			h("button", {
-				type: "button",
-				className: "helmd-capsule-action",
-				"aria-expanded": open,
-				"aria-label": "打开 helmd 安全分析工作台",
-				title: "打开 helmd 安全分析工作台 (破甲 / Case / 拦截 / 关于)",
-				onClick: handleToggleWorkbench,
-				onMouseEnter: () => setHovered(true),
-				onMouseLeave: () => { setHovered(false); setActive(false); },
-				onMouseDown: () => setActive(true),
-				onMouseUp: () => setActive(false),
+				type: "button", className: "helmd-capsule-action", "aria-expanded": open,
+				"aria-label": "打开 helmd 安全分析工作台", title: "打开 helmd 安全分析工作台 (Case / 破甲 / 工具 / 设置)",
+				onClick: handleToggle,
+				onMouseEnter: function () { setHovered(true); },
+				onMouseLeave: function () { setHovered(false); setActive(false); },
+				onMouseDown: function () { setActive(true); }, onMouseUp: function () { setActive(false); },
 				style: {
-					display: "inline-flex",
-					alignItems: "center",
-					gap: 5,
-					height: 22,
-					padding: "0 8px 0 6px",
-					borderRadius: 6,
-					border: `1px solid ${open || active ? "var(--dsw-alias-border-l1)" : hovered ? "var(--dsw-alias-border-l4)" : "var(--dsw-alias-border-l3)"}`,
+					display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 8px 0 6px",
+					borderRadius: 6, boxSizing: "border-box", cursor: "pointer", outline: "none", userSelect: "none",
+					border: "1px solid " + (open || active ? "var(--dsw-alias-border-l1)" : hovered ? "var(--dsw-alias-border-l4)" : "var(--dsw-alias-border-l3)"),
 					background: open || active ? "var(--dsw-alias-interactive-bg-active)" : hovered ? "var(--dsw-alias-interactive-bg-hover)" : "var(--dsw-alias-bg-layer-1)",
 					color: hovered || open ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-secondary)",
-					fontSize: 12,
-					fontWeight: 500,
-					lineHeight: "20px",
-					cursor: "pointer",
-					outline: "none",
-					userSelect: "none",
+					fontSize: 12, fontWeight: 500, lineHeight: "20px",
 					transition: "background .12s ease, border-color .12s ease, color .12s ease, transform .08s ease",
 					transform: active ? "scale(0.97)" : "scale(1)",
-					boxSizing: "border-box",
 				},
 			},
-				h(HelmdMark, {
-					height: 16,
-					style: {
-						color: "var(--dsw-alias-state-success-primary)",
-						opacity: 0.95,
-						transition: "transform .16s ease",
-						transform: hovered || open ? "scale(1.08)" : "scale(1)",
-					},
-				}),
-				h("span", {
-					style: {
-						fontFamily: "inherit",
-						fontWeight: 600,
-						color: "var(--dsw-alias-label-primary)",
-					},
-				}, "工作台"),
-				h(ChevronIcon, { open: open }),
+				h(HelmdMark, { height: 15, style: { color: "var(--dsw-alias-state-success-primary)" } }),
+				h("span", { style: { fontWeight: 600, color: "var(--dsw-alias-label-primary)" } }, "工作台"),
+				h(ChevronIcon, { open: open })
 			),
-				open ? h("div", {
-					className: "helmd-workbench-popover",
-					style: {
-						position: "absolute",
-						top: "calc(100% + 6px)",
-						left: 0,
-						zIndex: 1000,
-						width: 470,
-						maxWidth: "min(470px, 92vw)",
-						height: 580,
-						maxHeight: "min(580px, 84vh)",
-						borderRadius: 16,
-						background: "var(--dsw-alias-bg-layer-1)",
-						border: "1px solid var(--dsw-alias-border-l1)",
-						boxShadow: "0 16px 36px rgba(0,0,0,0.45), 0 4px 12px rgba(0,0,0,0.25)",
-						overflow: "hidden",
-						display: "flex",
-						flexDirection: "column",
-						animation: "helmd-fade-in .15s ease-out",
-					},
+			open ? h("div", {
+				className: "helmd-workbench-popover",
+				style: {
+					position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 1000,
+					width: 470, maxWidth: "min(470px, 92vw)", height: 580, maxHeight: "min(580px, 84vh)",
+					borderRadius: "var(--dsw-radius-md)", background: "var(--dsw-alias-bg-layer-2)",
+					border: "1px solid var(--dsw-alias-border-l1)",
+					boxShadow: "0 16px 36px rgba(0,0,0,0.42), 0 4px 12px rgba(0,0,0,0.22)",
+					overflow: "hidden", display: "flex", flexDirection: "column",
 				},
-					h(HelmdWorkbenchPanel, {
-						sessionId: props.sessionId,
-						onClose: () => setOpen(false),
-					})
-				) : null,
-				h(HelmdGatePanel)
-			);
-		}
+			}, h(HelmdWorkbenchPanel, { sessionId: props.sessionId, onClose: function () { setOpen(false); } })) : null
+		);
+	}
 
-	// Keep the official agent-preset label. The capsule is a separate workbench
-	// action, so non-helmd sessions are never shadowed by this plugin.
+	// Keep the official agent-preset label
 	ctx.slots.inject("conversation.session.header.actions", function* () {
-		yield ctx.slots.register({
-			name: "conversation.session.header.actions",
-			id: "helm-d:workbench",
-			order: -9,
-		}, HelmdPresetCapsuleButton);
+		yield ctx.slots.register({ name: "conversation.session.header.actions", id: "helm-d:workbench", order: -9 }, HelmdPresetCapsuleButton);
 	});
 
-	// --------------------------------------------------------------------------
-	// 3. Right Sidebar Workbench Tab: 破甲 / Case / 拦截 / 关于
-
-	// ── 视觉基础（对齐 DSH 原生 token） ─────────────────────────
-	// Hover / focus / scrollbar states need real CSS; structural styles stay
-	// inline. The sheet renders inside the panel and is removed on unmount.
-	const GREEN = "var(--dsw-alias-state-success-primary)";
-	const TONE = {
+	// ── 2. Theme Tokens & Shared Primitives ──────────────────────
+	var GREEN = "var(--dsw-alias-state-success-primary)";
+	var CODE = "var(--ds-font-family-code)";
+	var TONE = {
 		success: GREEN,
 		warn: "var(--dsw-alias-state-warn-primary)",
 		error: "var(--dsw-alias-state-error-primary)",
 		info: "var(--dsw-alias-state-business-primary)",
 		muted: "var(--dsw-alias-label-tertiary)",
 	};
-	const CODE = "var(--ds-font-family-code)";
-	const PROFILE_META = {
-		"ds4.1f": { tag: "全量主档", desc: "全部域规则 · 完整破甲 · 默认档" },
-		stealth: { tag: "轻量隐匿", desc: "最小输出 · 只读优先 · 单目标收敛" },
-		"redteam-max": { tag: "渗透加厚", desc: "全链路攻击 · 攻防双栏 · 产物成套" },
+	var SEV_COLOR = { critical: TONE.error, high: TONE.warn, medium: TONE.info, low: "var(--dsw-alias-label-secondary)", info: TONE.muted };
+	var SEV_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+	var PROFILE_FALLBACK = {
+		"ds4.1f": { label: "默认", tagline: "标准安全分析", description: "通用安全研究与逆向分析默认配置" },
+		stealth: { label: "隐蔽", tagline: "低噪声收敛", description: "最小输出、只读优先、单目标聚焦" },
+		"redteam-max": { label: "强攻", tagline: "全链路交付", description: "完整攻击路径、攻防双栏、成套产物" },
 	};
 
-	const WORKBENCH_CSS = [
+	var WORKBENCH_CSS = [
 		"button{appearance:none;-webkit-appearance:none;color-scheme:inherit}",
 		".hm-scroll{scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}",
 		".hm-scroll::-webkit-scrollbar{width:8px;height:8px}",
 		".hm-scroll::-webkit-scrollbar-thumb{background:var(--dsw-alias-scrollbar-bg-l2);border-radius:4px;background-clip:padding-box;border:2px solid transparent}",
 		".hm-scroll::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-scrollbar-hover-l2)}",
-		".hm-row{transition:background .1s}",
-		".hm-row:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-		".hm-tab{transition:color .1s}",
-		".hm-tab:hover{color:var(--dsw-alias-label-primary)}",
-		".hm-btn{transition:background .1s,border-color .1s}",
-		".hm-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}",
-		".hm-fade{animation:ds-in .12s ease-out both}",
-		"@keyframes ds-in{from{opacity:0}to{opacity:1}}",
+		".hm-row{transition:background .1s}.hm-row:hover{background:var(--dsw-alias-interactive-bg-hover)}",
+		".hm-tab{transition:color .1s}.hm-tab:hover{color:var(--dsw-alias-label-primary)}",
+		".hm-btn{transition:background .1s,border-color .1s}.hm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+		".hm-fade{animation:hm-in .12s ease-out both}@keyframes hm-in{from{opacity:0}to{opacity:1}}",
 		"@media (prefers-reduced-motion: reduce){.helmd-workbench .hm-fade{animation:none!important}.helmd-workbench *{transition:none!important}}",
-	].map(function (rule) {
-		return rule.charAt(0) === "@" ? rule : ".helmd-workbench " + rule;
-	}).join("\n");
+	].map(function (r) { return r.charAt(0) === "@" ? r : ".helmd-workbench " + r; }).join("\n");
 
-	const S = {
+	var S = {
+		col: { display: "flex", flexDirection: "column", gap: 10 },
+		row: { display: "flex", alignItems: "center", gap: 6 },
+		ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 		card: {
 			background: "var(--dsw-alias-settings-card-fill)",
 			border: "0.5px solid var(--dsw-alias-settings-card-stroke)",
-			borderRadius: "var(--dsw-radius-md)",
-			padding: "12px 14px",
+			borderRadius: "var(--dsw-radius-md)", padding: "12px 14px",
+		},
+		subCard: {
+			padding: "8px 10px", borderRadius: "var(--dsw-radius-sm)",
+			background: "var(--dsw-alias-bg-layer-1)", border: "0.5px solid var(--dsw-alias-border-l1)",
 		},
 		title: { fontSize: 13, fontWeight: 600, margin: 0, color: "var(--dsw-alias-label-primary)" },
-		body: { fontSize: 13, lineHeight: "20px", color: "var(--dsw-alias-label-secondary)" },
+		body: { fontSize: 12.5, lineHeight: "19px", color: "var(--dsw-alias-label-secondary)" },
 		caption: { fontSize: 11, lineHeight: "16px", color: "var(--dsw-alias-label-tertiary)" },
-		label: { fontSize: 12, fontWeight: 500, color: "var(--dsw-alias-label-tertiary)" },
+		btn: {
+			height: 24, padding: "0 8px", borderRadius: "var(--dsw-radius-xs)",
+			border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
+			color: "var(--dsw-alias-label-secondary)", fontSize: 11, fontFamily: "inherit",
+			cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, textDecoration: "none",
+		},
+		primaryBtn: {
+			height: 24, padding: "0 10px", borderRadius: "var(--dsw-radius-xs)", border: "0.5px solid transparent",
+			background: "var(--dsw-alias-button-primary-fill)", color: "var(--dsw-alias-label-primary-foreground)",
+			fontSize: 11, fontWeight: 500, fontFamily: "inherit", cursor: "pointer",
+			display: "inline-flex", alignItems: "center", gap: 4, textDecoration: "none",
+		},
+		select: {
+			height: 24, padding: "0 6px", borderRadius: "var(--dsw-radius-xs)",
+			border: "0.5px solid var(--dsw-alias-border-l3)",
+			background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-primary)", fontSize: 11, outline: "none",
+		},
+		codeBlock: {
+			margin: "6px 0 0", padding: "7px 9px", borderRadius: "var(--dsw-radius-sm)",
+			background: "var(--dsw-alias-markdown-code-block)", border: "0.5px solid var(--dsw-alias-border-l1)",
+			fontFamily: CODE, fontSize: 11, lineHeight: "17px", color: "var(--dsw-alias-label-secondary)",
+			overflowX: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word",
+		},
+		errorBox: {
+			padding: "8px 10px", borderRadius: "var(--dsw-radius-sm)", fontSize: 11.5, lineHeight: "17px",
+			color: TONE.error, background: "var(--dsw-alias-state-error-secondary)",
+			border: "0.5px solid color-mix(in srgb, " + TONE.error + " 35%, transparent)", wordBreak: "break-word",
+		},
 		pill: function (color, quiet) {
 			return {
 				display: "inline-flex", alignItems: "center", padding: "1px 6px", borderRadius: 4,
 				fontSize: 10.5, lineHeight: "17px", fontWeight: 500, whiteSpace: "nowrap",
 				color: quiet ? "var(--dsw-alias-label-secondary)" : color,
 				background: quiet ? "var(--dsw-alias-bg-module-platform)" : "color-mix(in srgb, " + color + " 14%, transparent)",
-				border: "none",
 			};
 		},
 	};
 
-	const SEVERITY_COLOR = {
-		critical: "var(--dsw-alias-state-error-primary)",
-		high: "var(--dsw-alias-state-warn-primary)",
-		medium: "var(--dsw-alias-state-business-primary)",
-		low: "var(--dsw-alias-label-secondary)",
-		info: "var(--dsw-alias-label-tertiary)",
-	};
-	function severitySummary(findings) {
-		if (!Array.isArray(findings) || findings.length === 0) return "0";
-		var counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-		findings.forEach(function (f) { if (counts[f.severity] !== undefined) counts[f.severity] += 1; });
-		return findings.length + " · C" + counts.critical + " H" + counts.high + " M" + counts.medium + " L" + counts.low;
-	}
-
-	function CaseIcon() {
-		return h("svg", {
-			viewBox: "0 0 24 24", width: 24, height: 24, fill: "none", stroke: "currentColor",
-			strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true",
-		},
-			h("path", { d: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" }),
-			h("path", { d: "M8 12h8M8 15h5" }),
-		);
-	}
+	function merge() { return Object.assign.apply(Object, [{}].concat([].slice.call(arguments))); }
 
 	function StatTile(props) {
-		return h("div", {
-			style: {
-				flex: 1, minWidth: 0, padding: "9px 11px", borderRadius: "var(--dsw-radius-sm)",
-				background: "var(--dsw-alias-bg-layer-1)",
-				border: "0.5px solid var(--dsw-alias-border-l1)",
-			},
-		},
+		return h("div", { style: merge(S.subCard, { flex: 1, minWidth: 0 }) },
 			h("div", { style: S.caption }, props.label),
-			h("div", {
-				style: {
-					marginTop: 2, fontSize: 20, fontWeight: 500, lineHeight: "26px",
-					fontVariantNumeric: "tabular-nums",
-					color: props.tone || "var(--dsw-alias-label-primary)",
-				},
-			}, String(props.value)),
-			props.hint ? h("div", { style: Object.assign({}, S.caption, { marginTop: 1 }) }, props.hint) : null,
+			h("div", { style: { marginTop: 2, fontSize: 18, fontWeight: 600, lineHeight: "24px", fontVariantNumeric: "tabular-nums", color: props.tone || "var(--dsw-alias-label-primary)" } }, String(props.value))
 		);
 	}
 
 	function EmptyState(props) {
-		return h("div", {
-			style: {
-				display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-				gap: 6, padding: "28px 16px", textAlign: "center",
-			},
-		},
-			props.icon ? h("div", { style: { color: "var(--dsw-alias-label-tertiary)", display: "flex" } }, props.icon) : null,
-			h("div", { style: { fontSize: 13, color: "var(--dsw-alias-label-secondary)" } }, props.title),
-			props.hint ? h("div", { style: Object.assign({}, S.caption, { maxWidth: 260 }) }, props.hint) : null,
+		return h("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "20px 12px", textAlign: "center" } },
+			h("div", { style: { fontSize: 12.5, color: "var(--dsw-alias-label-secondary)" } }, props.title),
+			props.hint ? h("div", { style: merge(S.caption, { maxWidth: 280 }) }, props.hint) : null
 		);
 	}
 
-	// ── Tab 1: Case ──────────────────────────────────────────────
+	// ── 3. Tab 1: Case (Default) ─────────────────────────────────
 	function CaseTab(props) {
-		var cd = props.caseData;
-		if (!cd || !cd.active) {
-			var recent = Array.isArray(cd && cd.cases) ? cd.cases : [];
-			return h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-					h("span", { style: S.title }, "当前会话未绑定 case"),
-					props.onRefresh ? h("button", {
-						type: "button", onClick: props.onRefresh, className: "hm-btn",
-						style: {
-							marginLeft: "auto", height: 24, padding: "0 8px", borderRadius: 4,
-							border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
-							color: "var(--dsw-alias-label-secondary)", fontSize: 11, cursor: "pointer",
-						},
-					}, "刷新") : null
-				),
-				h("div", { style: Object.assign({}, S.caption, { marginTop: 4 }) },
-					"工作台只显示本会话通过 begin_case / case_status 绑定的案件，不再自动挑磁盘上最新的 open case。"
-				),
-				recent.length ? h("div", { style: { marginTop: 10 } },
-					h("div", { style: S.caption }, "磁盘上最近的 case（在对话里用 case_status(name) 绑定）"),
-					h("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 4 } },
+		// All hooks unconditionally at top (Rules of Hooks).
+		var sid = props.sessionId || "";
+		var caseUrl = "/api/helmd/case" + (sid ? "?sessionId=" + encodeURIComponent(sid) : "");
+		var req = useApiData(caseUrl, [props.refreshTick], 20000);
+		var sevState = React.useState("all"); var sevFilter = sevState[0]; var setSevFilter = sevState[1];
+		var statusState = React.useState("all"); var statusFilter = statusState[0]; var setStatusFilter = statusState[1];
+		var expState = React.useState({}); var expanded = expState[0]; var setExpanded = expState[1];
+		var triageBusyState = React.useState(""); var triageBusy = triageBusyState[0]; var setTriageBusy = triageBusyState[1];
+		var triageErrState = React.useState(""); var triageErr = triageErrState[0]; var setTriageErr = triageErrState[1];
+		var triageNoticeState = React.useState(""); var triageNotice = triageNoticeState[0]; var setTriageNotice = triageNoticeState[1];
+		var bindBusyState = React.useState(""); var bindBusy = bindBusyState[0]; var setBindBusy = bindBusyState[1];
+		var bindErrState = React.useState(""); var bindErr = bindErrState[0]; var setBindErr = bindErrState[1];
+		var previewState = React.useState({}); var previews = previewState[0]; var setPreviews = previewState[1];
+
+		var boundName = req.data && req.data.active && req.data.case ? req.data.case.name : "";
+		React.useEffect(function () { setPreviews({}); setTriageErr(""); setBindErr(""); }, [boundName, sid, props.refreshTick]);
+		React.useEffect(function () {
+			if (!triageNotice) return;
+			var timer = setTimeout(function () { setTriageNotice(""); }, 4500);
+			return function () { clearTimeout(timer); };
+		}, [triageNotice]);
+
+		function handleBind(caseName) {
+			if (!sid) { setBindErr("当前面板未关联会话 ID，请从 helmd 会话打开工作台。"); return; }
+			setBindBusy(caseName); setBindErr(""); setTriageNotice("");
+			postApi("/api/helmd/case/bind", { sessionId: sid, name: caseName })
+				.then(function () { req.reload(); })
+				.catch(function (err) { setBindErr(String((err && err.message) || err)); })
+				.then(function () { setBindBusy(""); });
+		}
+
+		function handleTriage(findingId, nextStatus, activeCaseName) {
+			if (!sid) { setTriageErr("缺少会话 ID，无法更新结论状态。"); return; }
+			setTriageBusy(findingId + ":" + nextStatus); setTriageErr(""); setTriageNotice("");
+			postApi("/api/helmd/case/findings", { sessionId: sid, caseName: activeCaseName, findingId: findingId, status: nextStatus })
+				.then(function () { req.reload(); })
+				.catch(function (err) {
+					if (err && err.status === 409) {
+						setTriageNotice("当前会话已切换案件，已刷新");
+						req.reload();
+					} else {
+						setTriageErr(String((err && err.message) || err));
+					}
+				})
+				.then(function () { setTriageBusy(""); });
+		}
+
+		function toggleEvidence(evId, forceOpen) {
+			var cur = previews[evId];
+			if (cur && cur.open && !forceOpen) {
+				setPreviews(function (prev) { var n = merge(prev); n[evId] = merge(cur, { open: false }); return n; });
+				return;
+			}
+			if (cur && cur.loaded) {
+				setPreviews(function (prev) { var n = merge(prev); n[evId] = merge(cur, { open: true }); return n; });
+				return;
+			}
+			if (!sid) return;
+			setPreviews(function (prev) { var n = merge(prev); n[evId] = { open: true, loading: true, loaded: false, content: "", truncated: false, error: "" }; return n; });
+			fetchApi("/api/helmd/case/evidence?sessionId=" + encodeURIComponent(sid) + "&id=" + encodeURIComponent(evId))
+				.then(function (res) {
+					setPreviews(function (prev) { var n = merge(prev); n[evId] = { open: true, loading: false, loaded: true, content: res.content || "", truncated: !!res.truncated, error: "" }; return n; });
+				})
+				.catch(function (err) {
+					setPreviews(function (prev) { var n = merge(prev); n[evId] = { open: true, loading: false, loaded: false, content: "", truncated: false, error: String((err && err.message) || err) }; return n; });
+				});
+		}
+
+		if (req.loading && !req.data) return h("div", { style: S.card }, h(EmptyState, { title: "正在加载 Case…", hint: "读取当前会话绑定与磁盘案件列表。" }));
+		if (req.error && !req.data) return h("div", { style: S.errorBox }, "加载 Case 失败：" + req.error);
+
+		var data = req.data;
+		var recent = Array.isArray(data && data.recentCases) ? data.recentCases : [];
+
+		var noticeBanner = triageNotice ? h("div", {
+			role: "status", "aria-live": "polite",
+			style: {
+				padding: "7px 9px", borderRadius: "var(--dsw-radius-sm)", fontSize: 11.5, lineHeight: "17px",
+				color: TONE.warn, background: "color-mix(in srgb, " + TONE.warn + " 12%, transparent)",
+				border: "0.5px solid color-mix(in srgb, " + TONE.warn + " 35%, transparent)",
+			},
+		}, triageNotice) : null;
+
+		if (!data || !data.active || !data.case) {
+			return h("div", { style: S.col },
+				noticeBanner,
+				req.error ? h("div", { style: S.errorBox }, "刷新失败：" + req.error) : null,
+				bindErr ? h("div", { style: S.errorBox }, bindErr) : null,
+				h("div", { style: S.card },
+					h("div", { style: S.title }, "当前会话未绑定 Case"),
+					h("div", { style: merge(S.caption, { marginTop: 4 }) }, "对话中调用 begin_case(goal, samples) 创建新案件，或一键绑定下方磁盘案件。"),
+					recent.length > 0 ? h("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 10 } },
 						recent.map(function (c) {
-							return h("div", {
-								key: c.name,
-								style: {
-									display: "flex", alignItems: "baseline", gap: 8,
-									padding: "5px 6px", borderRadius: "var(--dsw-radius-xs)",
-									background: "var(--dsw-alias-bg-layer-1)",
-								},
+							var busy = bindBusy === c.name;
+							var fCount = c.findingCount !== undefined ? c.findingCount : (c.findingsCount || 0);
+							return h("div", { key: c.name, className: "hm-row", style: merge(S.subCard, { display: "flex", alignItems: "center", gap: 8 }) },
+								h("div", { style: { flex: 1, minWidth: 0 } },
+									h("div", { style: S.row },
+										h("span", { style: merge(S.ellipsis, { fontSize: 12, fontWeight: 500, color: "var(--dsw-alias-label-primary)" }) }, c.name),
+										h("span", { style: S.pill(c.status === "open" ? TONE.success : TONE.muted, c.status !== "open") }, c.status || "open")
+									),
+									c.goal ? h("div", { style: merge(S.caption, S.ellipsis, { marginTop: 2 }) }, c.goal) : null,
+									h("div", { style: merge(S.caption, { marginTop: 2, fontFamily: CODE }) }, (c.evidenceCount || 0) + " 证据 · " + fCount + " 结论")
+								),
+								h("button", {
+									type: "button", className: "hm-btn", disabled: !!bindBusy || !sid,
+									title: sid ? "将此案件绑定到当前会话" : "当前面板缺少会话 ID",
+									onClick: function () { handleBind(c.name); },
+									style: merge(S.primaryBtn, { opacity: (!sid || bindBusy) ? 0.55 : 1 }),
+								}, busy ? "绑定中…" : "绑定")
+							);
+						})
+					) : h(EmptyState, { title: "磁盘上暂无案件", hint: "调用 begin_case 开始记录证据与结论。" })
+				)
+			);
+		}
+
+		var c = data.case;
+		var meta = c.meta || {};
+		var findings = Array.isArray(c.findings) ? c.findings : [];
+		var evidence = Array.isArray(c.evidence) ? c.evidence : [];
+		var caseStatus = String(meta.status || "open").toUpperCase();
+		var exportQuery = sid ? "?sessionId=" + encodeURIComponent(sid) : "";
+		var crit = findings.filter(function (f) { return f.severity === "critical"; }).length;
+		var high = findings.filter(function (f) { return f.severity === "high"; }).length;
+		var visibleFindings = findings.filter(function (f) {
+			return (sevFilter === "all" || f.severity === sevFilter) && (statusFilter === "all" || f.status === statusFilter);
+		}).slice().sort(function (a, b) {
+			return (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0) || String(a.id || "").localeCompare(String(b.id || ""));
+		});
+
+		return h("div", { style: S.col },
+			noticeBanner,
+			req.error ? h("div", { style: S.errorBox }, "后台刷新失败：" + req.error) : null,
+			h("div", { style: S.card },
+				h("div", { style: merge(S.row, { flexWrap: "wrap" }) },
+					h("span", { style: merge(S.ellipsis, { flex: 1, minWidth: 100, fontSize: 13.5, fontWeight: 600, color: "var(--dsw-alias-label-primary)" }) }, c.name),
+					h("span", { style: S.pill(caseStatus === "OPEN" ? TONE.success : TONE.muted, caseStatus !== "OPEN") }, caseStatus),
+					h("a", { href: "/api/helmd/case/report" + exportQuery, download: c.name + "-report.md", className: "hm-btn", style: S.btn, title: "下载 Markdown 报告" }, "导出 .md"),
+					h("a", { href: "/api/helmd/case/sarif" + exportQuery, download: c.name + ".sarif.json", className: "hm-btn", style: S.btn, title: "下载 SARIF 2.1.0 文件" }, "导出 SARIF")
+				),
+				meta.goal ? h("div", { style: merge(S.body, { marginTop: 6 }) }, meta.goal) : null,
+				h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 10 } },
+					h(StatTile, { label: "证据", value: evidence.length, tone: TONE.info }),
+					h(StatTile, { label: "结论", value: findings.length }),
+					h(StatTile, { label: "Critical / High", value: crit + " / " + high, tone: crit > 0 ? TONE.error : high > 0 ? TONE.warn : TONE.success })
+				)
+			),
+			h("div", { style: S.card },
+				h("div", { style: merge(S.row, { flexWrap: "wrap", marginBottom: findings.length ? 8 : 0 }) },
+					h("span", { style: S.title }, "结论"),
+					h("span", { style: S.caption }, visibleFindings.length + "/" + findings.length),
+					h("span", { style: { flex: 1 } }),
+					h("select", { value: sevFilter, "aria-label": "按等级筛选", onChange: function (e) { setSevFilter(e.target.value); }, style: S.select },
+						["all", "critical", "high", "medium", "low", "info"].map(function (v) { return h("option", { key: v, value: v }, v === "all" ? "全部等级" : v); })
+					),
+					h("select", { value: statusFilter, "aria-label": "按状态筛选", onChange: function (e) { setStatusFilter(e.target.value); }, style: S.select },
+						["all", "candidate", "verified", "false_positive", "fixed"].map(function (v) { return h("option", { key: v, value: v }, v === "all" ? "全部状态" : v); })
+					)
+				),
+				triageErr ? h("div", { style: merge(S.errorBox, { marginBottom: 8 }) }, triageErr) : null,
+				visibleFindings.length > 0 ? h("div", { style: { display: "flex", flexDirection: "column", gap: 8 } },
+					visibleFindings.map(function (f) {
+						var detail = String(f.detail || "");
+						var isLong = detail.length > 220;
+						var isExp = !!expanded[f.id];
+						var repro = f.reproCmd || f.repro || "";
+						var evIds = Array.isArray(f.evidenceIds) ? f.evidenceIds : [];
+						return h("div", { key: f.id || f.title, style: S.subCard },
+							h("div", { style: merge(S.row, { flexWrap: "wrap" }) },
+								h("span", { style: S.pill(SEV_COLOR[f.severity] || TONE.muted) }, String(f.severity || "info").toUpperCase()),
+								h("span", { style: S.pill(f.status === "verified" ? TONE.success : TONE.muted, f.status !== "verified") }, f.status || "candidate"),
+								f.id ? h("span", { style: { fontFamily: CODE, fontSize: 10.5, color: TONE.muted } }, f.id) : null,
+								f.target ? h("span", { style: merge(S.caption, { fontFamily: CODE, marginLeft: "auto" }) }, f.target) : null
+							),
+							h("div", { style: { marginTop: 4, fontSize: 12.5, fontWeight: 500, color: "var(--dsw-alias-label-primary)" } }, f.title),
+							detail ? h("div", { style: { marginTop: 3, fontSize: 11.5, lineHeight: "17px", color: "var(--dsw-alias-label-secondary)", whiteSpace: "pre-wrap", wordBreak: "break-word" } },
+								isLong && !isExp ? detail.slice(0, 220) + "…" : detail
+							) : null,
+							isLong ? h("button", {
+								type: "button",
+								onClick: function () { setExpanded(function (p) { var n = merge(p); n[f.id] = !p[f.id]; return n; }); },
+								style: { border: 0, background: "none", padding: 0, marginTop: 2, fontSize: 11, color: TONE.info, cursor: "pointer" },
+							}, isExp ? "收起" : "展开全部") : null,
+							evIds.length > 0 ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: 5, marginTop: 5 } },
+								evIds.map(function (eid) {
+									return h("button", {
+										key: eid, type: "button", className: "hm-btn",
+										onClick: function () {
+											toggleEvidence(eid, true);
+											var el = document.getElementById("helmd-ev-" + eid);
+											if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+										},
+										style: merge(S.btn, { height: 20, padding: "0 6px", fontFamily: CODE, fontSize: 10.5, color: TONE.info }),
+									}, eid);
+								})
+							) : null,
+							repro ? h("div", { style: merge(S.codeBlock, { padding: "5px 8px", fontSize: 10.5 }) }, repro) : null,
+							f.id ? h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginTop: 7 } },
+								["verified", "false_positive", "candidate", "fixed"].map(function (st) {
+									var isCur = f.status === st;
+									var busy = triageBusy === f.id + ":" + st;
+									return h("button", {
+										key: st, type: "button", className: "hm-btn", disabled: !!triageBusy || isCur,
+										onClick: function () { handleTriage(f.id, st, c.name); },
+										style: merge(S.btn, { height: 21, padding: "0 7px", fontSize: 10.5, color: isCur ? TONE.muted : "var(--dsw-alias-label-secondary)", opacity: isCur ? 0.6 : 1, cursor: isCur ? "default" : "pointer" }),
+									}, busy ? "…" : st);
+								})
+							) : null
+						);
+					})
+				) : h(EmptyState, { title: findings.length === 0 ? "暂无结论" : "当前筛选无匹配结论", hint: findings.length === 0 ? "调用 record_finding 后，结论会出现在此处。" : "调整上方筛选器。" })
+			),
+			h("div", { style: S.card },
+				h("div", { style: merge(S.row, { justifyContent: "space-between", marginBottom: evidence.length ? 6 : 0 }) },
+					h("span", { style: S.title }, "证据"),
+					h("span", { style: S.caption }, evidence.length + " 条 · 点击展开预览")
+				),
+				evidence.length > 0 ? h("div", { style: { display: "flex", flexDirection: "column", gap: 4 } },
+					evidence.map(function (ev) {
+						var pv = previews[ev.id];
+						var isOpen = !!(pv && pv.open);
+						return h("div", { key: ev.id, id: "helmd-ev-" + ev.id, style: { borderRadius: "var(--dsw-radius-sm)", border: "0.5px solid var(--dsw-alias-border-l1)", background: "var(--dsw-alias-bg-layer-1)", overflow: "hidden" } },
+							h("button", {
+								type: "button", className: "hm-row", "aria-expanded": isOpen,
+								onClick: function () { toggleEvidence(ev.id, false); },
+								style: { width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" },
 							},
-								h("span", { style: { fontFamily: CODE, fontSize: 11, color: TONE.muted, flex: "none" } }, c.status || "?"),
-								h("span", {
-									style: {
-										flex: 1, minWidth: 0, fontSize: 12,
-										color: "var(--dsw-alias-label-secondary)",
-										overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-									},
-								}, c.name),
-								h("span", { style: { fontSize: 11, color: TONE.muted, flex: "none" } },
-									(c.evidenceCount || 0) + " E" +
-									(c.findingsBySeverity ? " · C" + c.findingsBySeverity.critical + " H" + c.findingsBySeverity.high : "") +
-									(c.staleFindings ? " · STALE " + c.staleFindings : "")
+								h("span", { style: { fontFamily: CODE, fontSize: 11, color: TONE.info, minWidth: 44, flex: "none" } }, ev.id),
+								h("span", { style: merge(S.ellipsis, { flex: 1, minWidth: 0, fontSize: 11.5, color: "var(--dsw-alias-label-secondary)" }) }, ev.summary || ev.label || ev.file || ""),
+								h(ChevronIcon, { open: isOpen })
+							),
+							isOpen ? h("div", { style: { padding: "0 8px 8px", borderTop: "0.5px solid var(--dsw-alias-border-l2)" } },
+								ev.cmd ? h("div", { style: merge(S.caption, { fontFamily: CODE, marginTop: 6 }) }, "$ " + ev.cmd) : null,
+								pv.loading ? h("div", { style: merge(S.caption, { marginTop: 6 }) }, "读取证据内容…") : null,
+								pv.error ? h("div", { style: merge(S.errorBox, { marginTop: 6 }) }, pv.error) : null,
+								pv.loaded ? h("pre", { style: merge(S.codeBlock, { maxHeight: 220, overflowY: "auto" }) }, pv.content || "(空)") : null,
+								pv.loaded && pv.truncated ? h("div", { style: merge(S.caption, { marginTop: 4 }) }, "预览已截断（完整内容保存在案件目录 evidence/ 下）。") : null
+							) : null
+						);
+					})
+				) : h(EmptyState, { title: "暂无证据", hint: "调用 save_evidence 保存工具输出后，点击 E 编号即可预览。" })
+			)
+		);
+	}
+
+	// ── 4. Tab 2: Profile (Zero-Restart Hot Switch) ──────────────
+	function ProfileTab(props) {
+		var req = useApiData("/api/helmd/profile", [props.refreshTick], 0);
+		var switchingState = React.useState(""); var switching = switchingState[0]; var setSwitching = switchingState[1];
+		var switchErrState = React.useState(""); var switchErr = switchErrState[0]; var setSwitchErr = switchErrState[1];
+
+		var activeFromApi = req.data && req.data.active;
+		React.useEffect(function () {
+			if (activeFromApi && props.onProfileChange) props.onProfileChange(activeFromApi);
+		}, [activeFromApi]);
+
+		function handleSwitch(id) {
+			setSwitching(id); setSwitchErr("");
+			postApi("/api/helmd/profile", { profile: id })
+				.then(function (res) {
+					var nextId = (res && res.profile) || id;
+					req.setData(function (prev) {
+						if (!prev) return prev;
+						return { active: nextId, profiles: (prev.profiles || []).map(function (pf) { return merge(pf, { active: pf.id === nextId }); }) };
+					});
+					if (props.onProfileChange) props.onProfileChange(nextId);
+				})
+				.catch(function (err) { setSwitchErr(String((err && err.message) || err)); })
+				.then(function () { setSwitching(""); });
+		}
+
+		if (req.loading && !req.data) return h("div", { style: S.card }, h(EmptyState, { title: "正在加载破甲档位…" }));
+		var profiles = Array.isArray(req.data && req.data.profiles) ? req.data.profiles : [];
+		var activeId = (req.data && req.data.active) || "ds4.1f";
+		if (profiles.length === 0) {
+			return h("div", { style: S.card }, req.error ? h("div", { style: S.errorBox }, req.error) : h(EmptyState, { title: "档位目录为空", hint: "请检查 presets/profiles/*.md。" }));
+		}
+
+		return h("div", { style: S.col },
+			h("div", { style: S.card },
+				h("div", { style: S.row }, h("span", { style: S.title }, "破甲档位"), h("span", { style: S.pill(TONE.success) }, activeId)),
+				h("div", { style: merge(S.caption, { marginTop: 4 }) }, "原地热切换系统人设，下一次模型请求即刻生效，无需重启 DSH。")
+			),
+			(req.error || switchErr) ? h("div", { style: S.errorBox }, switchErr || req.error) : null,
+			h("div", { style: { display: "flex", flexDirection: "column", gap: 8 } },
+				profiles.map(function (pf) {
+					var fb = PROFILE_FALLBACK[pf.id] || { label: pf.id, tagline: "", description: "" };
+					var isActive = pf.id === activeId;
+					var isBusy = switching === pf.id;
+					return h("button", {
+						key: pf.id, type: "button", className: "hm-row", disabled: isActive || !!switching,
+						onClick: function () { handleSwitch(pf.id); },
+						style: {
+							display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
+							padding: "10px 12px", borderRadius: "var(--dsw-radius-md)", color: "inherit",
+							cursor: isActive ? "default" : "pointer",
+							border: "0.5px solid " + (isActive ? GREEN : "var(--dsw-alias-settings-card-stroke)"),
+							background: "var(--dsw-alias-settings-card-fill)",
+						},
+					},
+						h("span", { style: { width: 15, height: 15, borderRadius: 999, flex: "none", border: "1.5px solid " + (isActive ? GREEN : "var(--dsw-alias-border-l3)"), display: "flex", alignItems: "center", justifyContent: "center" } },
+							isActive ? h("span", { style: { width: 7, height: 7, borderRadius: 999, background: GREEN } }) : null
+						),
+						h("span", { style: { flex: 1, minWidth: 0 } },
+							h("span", { style: { display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" } },
+								h("span", { style: { fontSize: 13, fontWeight: 600, color: "var(--dsw-alias-label-primary)" } }, pf.label || fb.label),
+								h("span", { style: { fontFamily: CODE, fontSize: 11, color: TONE.muted } }, pf.id),
+								(pf.tagline || fb.tagline) ? h("span", { style: S.pill(TONE.muted, true) }, pf.tagline || fb.tagline) : null
+							),
+							h("span", { style: merge(S.caption, { display: "block", marginTop: 3 }) }, pf.description || fb.description)
+						),
+						h("span", { style: { flex: "none", fontSize: 11.5, color: isActive ? GREEN : TONE.muted } }, isBusy ? "切换中…" : (isActive ? "当前" : "切换"))
+					);
+				})
+			)
+		);
+	}
+
+	// ── 5. Tab 3: Tools (Local Probe + OS Install Commands) ──────
+	function pickInstallCmd(install, platform) {
+		if (!install || typeof install !== "object") return "";
+		var order = platform === "darwin"
+			? ["brew", "pip", "go", "cargo", "url"]
+			: platform === "win32"
+				? ["winget", "pip", "go", "cargo", "url"]
+				: ["apt", "pip", "go", "cargo", "brew", "url"];
+		for (var i = 0; i < order.length; i++) {
+			var v = install[order[i]];
+			if (typeof v === "string" && v.trim()) return v.trim();
+		}
+		return "";
+	}
+
+	function ToolsTab(props) {
+		var req = useApiData("/api/helmd/tools", [props.refreshTick], 0);
+		var queryState = React.useState(""); var query = queryState[0]; var setQuery = queryState[1];
+		var domainState = React.useState("all"); var domain = domainState[0]; var setDomain = domainState[1];
+		var copiedState = React.useState(""); var copiedKey = copiedState[0]; var setCopiedKey = copiedState[1];
+
+		function handleCopy(key, text) {
+			copyText(text).then(function (ok) {
+				if (!ok) return;
+				setCopiedKey(key);
+				setTimeout(function () { setCopiedKey(function (cur) { return cur === key ? "" : cur; }); }, 1500);
+			});
+		}
+
+		if (req.loading && !req.data) return h("div", { style: S.card }, h(EmptyState, { title: "正在探测本机工具…", hint: "检测 PATH 中已安装的安全分析 CLI。" }));
+		if (req.error && !req.data) return h("div", { style: S.errorBox }, "加载工具列表失败：" + req.error);
+
+		var platform = (req.data && req.data.platform) || "linux";
+		var tools = Array.isArray(req.data && req.data.tools) ? req.data.tools : [];
+		var domainMap = {};
+		tools.forEach(function (t) { if (t.domain) domainMap[t.domain] = true; });
+		var domains = ["all"].concat(Object.keys(domainMap).sort());
+		var q = query.trim().toLowerCase();
+		var filtered = tools.filter(function (t) {
+			if (domain !== "all" && t.domain !== domain) return false;
+			return !q || (t.id + " " + t.name + " " + t.domain + " " + t.bin + " " + t.description + " " + t.usage).toLowerCase().indexOf(q) >= 0;
+		});
+		var installedCount = tools.filter(function (t) { return !!t.installed; }).length;
+
+		return h("div", { style: S.col },
+			req.error ? h("div", { style: S.errorBox }, "刷新失败：" + req.error) : null,
+			h("div", { style: S.card },
+				h("div", { style: S.row },
+					h("span", { style: S.title }, "安全分析 CLI"),
+					h("span", { style: S.pill(TONE.success) }, "已安装 " + installedCount + " / " + tools.length),
+					h("span", { style: merge(S.caption, { marginLeft: "auto", fontFamily: CODE }) }, platform)
+				),
+				h("input", {
+					type: "text", value: query, placeholder: "搜索工具名、命令或用途…",
+					onChange: function (e) { setQuery(e.target.value); },
+					style: {
+						width: "100%", height: 28, marginTop: 8, padding: "0 8px", boxSizing: "border-box",
+						borderRadius: "var(--dsw-radius-sm)", border: "0.5px solid var(--dsw-alias-border-l3)",
+						background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-primary)", fontSize: 12, outline: "none",
+					},
+				}),
+				domains.length > 2 ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 } },
+					domains.map(function (d) {
+						var active = d === domain;
+						return h("button", {
+							key: d, type: "button", className: "hm-btn", onClick: function () { setDomain(d); },
+							style: {
+								height: 22, padding: "0 8px", borderRadius: 999, fontSize: 11, cursor: "pointer",
+								border: "0.5px solid " + (active ? TONE.info : "var(--dsw-alias-border-l3)"),
+								background: active ? "color-mix(in srgb, " + TONE.info + " 14%, transparent)" : "transparent",
+								color: active ? TONE.info : "var(--dsw-alias-label-secondary)",
+							},
+						}, d === "all" ? "全部" : d);
+					})
+				) : null
+			),
+			filtered.length === 0
+				? h("div", { style: S.card }, h(EmptyState, { title: "没有匹配的工具", hint: "清除筛选词或切换领域。" }))
+				: filtered.map(function (tool) {
+					var instCmd = pickInstallCmd(tool.install, platform);
+					var copyTarget = tool.installed ? tool.usage : (instCmd || tool.usage);
+					var copyId = tool.id + ":" + (tool.installed ? "use" : "inst");
+					var isCopied = copiedKey === copyId;
+					return h("div", { key: tool.id, style: S.card },
+						h("div", { style: merge(S.row, { flexWrap: "wrap" }) },
+							h("span", { style: { fontSize: 13, fontWeight: 600, color: "var(--dsw-alias-label-primary)" } }, tool.name),
+							h("span", { style: S.pill(TONE.muted, true) }, tool.domain),
+							h("span", { style: S.pill(tool.installed ? TONE.success : TONE.muted, !tool.installed) }, tool.installed ? "已安装" : "未安装"),
+							tool.install && tool.install.url ? h("a", {
+								href: tool.install.url, target: "_blank", rel: "noopener noreferrer",
+								style: merge(S.caption, { marginLeft: "auto", color: TONE.info, textDecoration: "none" }),
+							}, "主页") : null
+						),
+						h("div", { style: merge(S.body, { marginTop: 4 }) }, tool.description),
+						tool.installed && tool.binPath ? h("div", { style: merge(S.caption, { fontFamily: CODE, marginTop: 2 }) }, tool.binPath) : null,
+						h("div", { style: merge(S.codeBlock, { padding: "5px 8px", fontSize: 10.5 }) }, tool.usage),
+						!tool.installed && instCmd ? h("div", { style: merge(S.row, { marginTop: 6 }) },
+							h("span", { style: merge(S.ellipsis, { flex: 1, minWidth: 0, fontFamily: CODE, fontSize: 10.5, color: "var(--dsw-alias-label-secondary)" }) }, instCmd),
+							h("button", { type: "button", className: "hm-btn", onClick: function () { handleCopy(copyId, copyTarget); }, style: S.btn }, isCopied ? "已复制" : "复制安装命令")
+						) : h("div", { style: { display: "flex", justifyContent: "flex-end", marginTop: 6 } },
+							h("button", { type: "button", className: "hm-btn", onClick: function () { handleCopy(copyId, copyTarget); }, style: S.btn }, isCopied ? "已复制" : "复制用法")
+						)
+					);
+				})
+		);
+	}
+
+	// ── 6. Tab 4: Settings + Stream Retry Stats + Update ─────────
+	function SettingsTab(props) {
+		var req = useApiData("/api/helmd/settings", [props.refreshTick], 0);
+		var savingState = React.useState(false); var saving = savingState[0]; var setSaving = savingState[1];
+		var saveErrState = React.useState(""); var saveErr = saveErrState[0]; var setSaveErr = saveErrState[1];
+		var logsState = React.useState(false); var logsOpen = logsState[0]; var setLogsOpen = logsState[1];
+		var updateState = React.useState(null); var update = updateState[0]; var setUpdate = updateState[1];
+		var checkingState = React.useState(false); var checking = checkingState[0]; var setChecking = checkingState[1];
+		var checkErrState = React.useState(""); var checkErr = checkErrState[0]; var setCheckErr = checkErrState[1];
+		var copiedState = React.useState(false); var copiedCmd = copiedState[0]; var setCopiedCmd = copiedState[1];
+
+		function toggleIntercept() {
+			if (!req.data || saving) return;
+			var nextVal = !(req.data.settings && req.data.settings.intercept && req.data.settings.intercept.enabled);
+			setSaving(true); setSaveErr("");
+			postApi("/api/helmd/settings", { intercept: { enabled: nextVal } })
+				.then(function (res) {
+					req.setData({
+						settings: (res && res.settings) ? res.settings : { intercept: { enabled: nextVal } },
+						intercept: (res && res.intercept) ? res.intercept : merge(req.data.intercept || {}, { enabled: nextVal }),
+					});
+				})
+				.catch(function (err) { setSaveErr("保存失败：" + String((err && err.message) || err)); })
+				.then(function () { setSaving(false); });
+		}
+
+		function checkUpdate() {
+			setChecking(true); setCheckErr("");
+			fetchApi("/api/helmd/update?force=1")
+				.then(function (res) { setUpdate(res); if (res && res.error) setCheckErr(res.error); })
+				.catch(function (err) { setCheckErr(String((err && err.message) || err)); })
+				.then(function () { setChecking(false); });
+		}
+
+		var enabled = !!(req.data && req.data.settings && req.data.settings.intercept && req.data.settings.intercept.enabled);
+		var intercept = (req.data && req.data.intercept) || { enabled: enabled, total: 0, recovered: 0, recent: [] };
+		var recentLogs = Array.isArray(intercept.recent) ? intercept.recent : [];
+		var version = String((update && update.current) || props.version || "dev").replace(/^v/i, "");
+		var latest = update && update.latest ? String(update.latest).replace(/^v/i, "") : "";
+		var upgradeCmd = latest
+			? "dsh plugin --profile web remove @adwmc/helm-d\ndsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v" + latest + "/helm-d.tgz"
+			: "";
+
+		function copyUpgrade() {
+			if (!upgradeCmd) return;
+			copyText(upgradeCmd).then(function (ok) {
+				if (!ok) return;
+				setCopiedCmd(true);
+				setTimeout(function () { setCopiedCmd(false); }, 1500);
+			});
+		}
+
+		return h("div", { style: S.col },
+			req.error ? h("div", { style: S.errorBox }, "读取设置失败：" + req.error) : null,
+			h("div", { style: S.card },
+				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 } },
+					h("div", { style: { minWidth: 0 } },
+						h("div", { style: S.title }, "流式拒答自动重试"),
+						h("div", { style: merge(S.caption, { marginTop: 2 }) }, "关闭后零缓冲直通模型流；变更实时落盘生效。")
+					),
+					h("button", {
+						type: "button", disabled: req.loading || saving || !req.data, "aria-pressed": enabled ? "true" : "false",
+						onClick: toggleIntercept,
+						style: {
+							display: "inline-flex", alignItems: "center", gap: 6, flex: "none",
+							padding: "4px 10px 4px 7px", borderRadius: 999, fontSize: 12,
+							cursor: (req.loading || saving || !req.data) ? "default" : "pointer",
+							border: "0.5px solid var(--dsw-alias-border-l3)",
+							background: enabled ? "color-mix(in srgb, " + GREEN + " 14%, transparent)" : "var(--dsw-alias-bg-layer-1)",
+							color: enabled ? GREEN : "var(--dsw-alias-label-secondary)", opacity: saving ? 0.65 : 1,
+						},
+					},
+						h("span", { style: { width: 8, height: 8, borderRadius: 999, background: enabled ? GREEN : "var(--dsw-alias-label-tertiary)" } }),
+						saving ? "保存中…" : (enabled ? "开" : "关")
+					)
+				),
+				saveErr ? h("div", { style: merge(S.errorBox, { marginTop: 8 }) }, saveErr) : null
+			),
+			h("div", { style: S.card },
+				h("div", { style: S.row },
+					h("span", { style: S.title }, "流式重试统计"),
+					h("span", { style: S.pill(intercept.enabled ? TONE.success : TONE.muted, !intercept.enabled) }, intercept.enabled ? "ON" : "OFF"),
+					h("span", { style: merge(S.caption, { marginLeft: "auto", fontFamily: CODE }) }, "已恢复 " + (intercept.recovered || 0) + " / 总触发 " + (intercept.total || 0))
+				),
+				recentLogs.length > 0 ? h("div", { style: { marginTop: 8 } },
+					h("button", { type: "button", className: "hm-btn", onClick: function () { setLogsOpen(function (v) { return !v; }); }, style: S.btn },
+						logsOpen ? "收起最近记录" : "展开最近记录（" + recentLogs.length + "）", h(ChevronIcon, { open: logsOpen })
+					),
+					logsOpen ? h("div", { className: "hm-scroll", style: merge(S.codeBlock, { maxHeight: 180, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }) },
+						recentLogs.slice().reverse().map(function (item, idx) {
+							return h("div", { key: (item.ts || "") + "-" + idx, style: { display: "flex", gap: 6, alignItems: "baseline" } },
+								h("span", { style: { color: item.recovered ? GREEN : TONE.warn, flex: "none" } }, item.recovered ? "[OK]" : "[RETRY]"),
+								h("span", { style: { color: "var(--dsw-alias-label-secondary)", wordBreak: "break-word" } },
+									(item.ts || "") + (item.model ? " · " + item.model : "") + (item.reason ? " · " + item.reason : "")
 								)
 							);
 						})
-					)
-				) : null,
-				h("div", { style: Object.assign({}, S.caption, { marginTop: 10 }) },
-					"新任务先在对话里调用 begin_case(goal, samples)。"
-				)
-			);
-		}
-		var hyps = cd.hypotheses || [];
-		var findings = Array.isArray(props.findings) ? props.findings : [];
-		var evidence = Array.isArray(props.evidence) ? props.evidence : [];
-		var severityFilterState = React.useState("all"); var severityFilter = severityFilterState[0]; var setSeverityFilter = severityFilterState[1];
-		var statusFilterState = React.useState("all"); var statusFilter = statusFilterState[0]; var setStatusFilter = statusFilterState[1];
-		var findingBusyState = React.useState(""); var findingBusy = findingBusyState[0]; var setFindingBusy = findingBusyState[1];
-		var expandedState = React.useState({}); var expandedDetails = expandedState[0]; var setExpandedDetails = expandedState[1];
-		var severityRank = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
-		var visibleFindings = findings
-			.filter(function (f) { return (severityFilter === "all" || f.severity === severityFilter) && (statusFilter === "all" || f.status === statusFilter); })
-			.slice().sort(function (a, b) { return (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0) || String(a.id || "").localeCompare(String(b.id || "")); });
-		var criticalCount = findings.filter(function (f) { return f.severity === "critical"; }).length;
-		var highCount = findings.filter(function (f) { return f.severity === "high"; }).length;
-		function patchFinding(f, status) {
-			// F-010 (UX audit): a missing sessionId used to return silently —
-			// the triage buttons appeared dead. Explain instead.
-			if (!props.sessionId) {
-				if (props.onNotice) props.onNotice("当前面板没有会话 id，无法更新结论状态；请从 helmd 会话打开工作台。");
-				return;
-			}
-			setFindingBusy(f.id + ":" + status);
-			fetch("/api/helmd/case/findings", {
-				method: "POST", headers: { "content-type": "application/json" },
-				body: JSON.stringify({ sessionId: props.sessionId, id: f.id, status: status, note: "workbench triage" }),
-			}).then(function (r) { return r.json(); }).then(function (res) {
-				if (!res || !res.ok) throw new Error((res && res.error) || "更新失败");
-				if (props.onRefresh) props.onRefresh();
-			}).catch(function (e) { if (props.onNotice) props.onNotice(String(e.message || e)); })
-				.then(function () { setFindingBusy(""); });
-		}
-		var hypRows = hyps.map(function (hh) {
-			var color = hh.status === "confirmed" ? TONE.success
-				: hh.status === "refuted" ? TONE.error
-				: hh.status === "blocked" ? TONE.warn
-				: TONE.info;
-			return h("div", {
-				key: hh.id, className: "hm-row",
-				style: {
-					display: "flex", alignItems: "flex-start", gap: 8,
-					padding: "7px 6px", borderRadius: "var(--dsw-radius-xs)",
-				},
-			},
-				h("span", {
-					style: { width: 6, height: 6, borderRadius: 999, background: color, flex: "none", marginTop: 6 },
-				}),
-				h("span", {
-					style: { fontFamily: CODE, fontSize: 11, lineHeight: "17px", color: TONE.muted, minWidth: 42, flex: "none" },
-				}, hh.id),
-				h("span", {
-					style: {
-						flex: 1, minWidth: 0, fontSize: 12, lineHeight: "18px",
-						color: "var(--dsw-alias-label-secondary)",
-					},
-				}, hh.statement),
-				h("span", { style: S.pill(color) }, hh.status)
-			);
-		});
-		// F-015 (UX audit): the report/SARIF export endpoints existed but had no
-		// UI entry — the analysis product could not be taken out of the tab.
-		var exportBase = props.sessionId
-			? "?sessionId=" + encodeURIComponent(String(props.sessionId))
-			: "";
-		var exportLink = { color: TONE.info, textDecoration: "none", fontSize: 11 };
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-					h("span", {
-						style: {
-							flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600,
-							color: "var(--dsw-alias-label-primary)",
-							overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-						},
-					}, cd.name || "case"),
-					h("a", {
-						href: "/api/helmd/case/report" + exportBase, target: "_blank", rel: "noopener noreferrer",
-						title: "下载当前 case 的 markdown 报告", style: exportLink,
-					}, "报告"),
-					h("a", {
-						href: "/api/helmd/case/sarif" + exportBase, target: "_blank", rel: "noopener noreferrer",
-						title: "下载当前 case 的 SARIF 2.1.0 文件", style: exportLink,
-					}, "SARIF"),
-					h("button", {
-						type: "button", onClick: props.onRefresh, className: "hm-btn",
-						style: {
-							height: 24, padding: "0 8px", borderRadius: 4,
-							border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
-							color: "var(--dsw-alias-label-secondary)", fontSize: 11, cursor: "pointer",
-						},
-					}, "刷新"),
-					h("span", { style: S.pill(TONE.info) }, "本会话"),
-					h("span", { style: S.pill(TONE.success) }, "OPEN")
-				),
-				cd.goal ? h("div", { style: Object.assign({}, S.body, { marginTop: 6 }) }, cd.goal) : null,
-				h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginTop: 12 } },
-					h(StatTile, { label: "证据", value: cd.evidenceCount || 0, tone: TONE.info }),
-					h(StatTile, {
-						label: "未决假设",
-						value: cd.openHypotheses || 0,
-						tone: (cd.openHypotheses || 0) > 0 ? TONE.warn : TONE.success,
-					}),
-					h(StatTile, {
-						label: "Critical / High",
-						value: criticalCount + " / " + highCount,
-						tone: criticalCount > 0 ? TONE.error : highCount > 0 ? TONE.warn : TONE.success,
-					})
-				)
-			),
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: hyps.length ? 6 : 0 } },
-					h("span", { style: S.title }, "假设"),
-					h("span", { style: S.caption }, String(hyps.length))
-				),
-				hypRows.length > 0
-					? h("div", { style: { display: "flex", flexDirection: "column", gap: 2 } }, hypRows)
-					: h(EmptyState, {
-						title: "还没有假设",
-						hint: "用 record_hypothesis 记录可证伪的判断，再用 update_hypothesis 裁决。",
-					})
-			),
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: findings.length ? 6 : 0, gap: 8, flexWrap: "wrap" } },
-					h("span", { style: S.title }, "结论"),
-					h("span", { style: S.caption }, severitySummary(findings)),
-					h("select", {
-						value: severityFilter, onChange: function (e) { setSeverityFilter(e.target.value); },
-						style: { height: 24, borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-primary)", fontSize: 11 },
-					}, ["all", "critical", "high", "medium", "low", "info"].map(function (v) { return h("option", { key: v, value: v }, v === "all" ? "全部等级" : v); })),
-					h("select", {
-						value: statusFilter, onChange: function (e) { setStatusFilter(e.target.value); },
-						style: { height: 24, borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-primary)", fontSize: 11 },
-					}, ["all", "candidate", "verified", "rejected", "duplicate", "wontfix"].map(function (v) { return h("option", { key: v, value: v }, v === "all" ? "全部状态" : v); }))
-				),
-				findings.length > 0
-					? h("div", { style: { display: "flex", flexDirection: "column", gap: 6 } },
-						visibleFindings.map(function (f, index) {
-							var sevColor = SEVERITY_COLOR[f.severity] || TONE.muted;
-							return h("div", {
-								key: "finding-" + index,
-								style: {
-									padding: "7px 9px", borderRadius: 4,
-									background: "var(--dsw-alias-bg-layer-1)",
-									border: "0.5px solid var(--dsw-alias-border-l1)",
-								},
-							},
-								h("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
-									h("span", { style: S.pill(sevColor) }, String(f.severity || "info").toUpperCase()),
-									f.status ? h("span", { style: S.pill(TONE.muted, true) }, f.status) : null,
-									f.id ? h("span", { style: { fontFamily: CODE, fontSize: 10, color: TONE.muted } }, f.id) : null,
-									h("span", { style: { flex: 1 } }),
-									f.seenCount > 1 ? h("span", { style: S.caption }, "×" + f.seenCount) : null
-								),
-								h("div", { style: { marginTop: 3, fontSize: 12, fontWeight: 500, color: "var(--dsw-alias-label-primary)" } }, f.title),
-								f.detail ? h("div", null,
-									h("div", { style: { marginTop: 2, fontSize: 11, lineHeight: "17px", color: "var(--dsw-alias-label-secondary)", whiteSpace: "pre-wrap" } },
-										expandedDetails[f.id] ? f.detail : f.detail.slice(0, 240)
-									),
-									f.detail.length > 240 ? h("button", {
-										type: "button", onClick: function () {
-											setExpandedDetails(function (prev) {
-												var next = Object.assign({}, prev);
-												next[f.id] = !prev[f.id];
-												return next;
-											});
-										},
-										style: { border: 0, background: "none", padding: 0, fontSize: 10.5, color: TONE.info, cursor: "pointer", marginTop: 2 },
-									}, expandedDetails[f.id] ? "收起" : "展开全部（" + f.detail.length + " 字）") : null
-								) : null,
-								f.evidence ? h("div", { style: { marginTop: 3, fontFamily: CODE, fontSize: 10.5, color: TONE.muted } }, f.evidence) : null,
-								h("div", { style: { marginTop: 6, padding: "7px 8px", borderRadius: 4, background: "var(--dsw-alias-bg-layer-1)", border: "0.5px solid var(--dsw-alias-border-l3)", fontSize: 11, lineHeight: "17px", overflowWrap: "anywhere" } },
-									h("div", { style: { color: TONE.info, fontWeight: 600 } }, "漏洞研判 · " + (f.assessment ? ({ matched: "引文已核对", not_assessed: "待核对", mismatch: "证据不匹配", stale: "证据已变化" }[f.assessment.evidenceCheck] || "待核对") : "待核对")),
-									h("div", { style: { color: "var(--dsw-alias-label-secondary)" } }, "分诊状态：" + (f.status || "未知") + " · 置信度：" + (f.confidence || "未标注")),
-									h("div", { style: { color: f.assessment && (f.assessment.evidenceCheck === "stale" || f.assessment.evidenceCheck === "mismatch") ? TONE.warn : TONE.muted } }, f.assessment ? f.assessment.reason : "尚无机器核对结果"),
-									f.confidenceRationale ? h("div", { style: { marginTop: 3, whiteSpace: "pre-wrap" } }, "判断依据：" + f.confidenceRationale) : h("div", { style: { color: TONE.muted } }, "判断依据：未记录"),
-									f.negativeControl ? h("div", { style: { marginTop: 3, whiteSpace: "pre-wrap" } }, "反证 / 对照：" + f.negativeControl) : h("div", { style: { color: TONE.muted } }, "反证 / 对照：未记录"),
-									(f.negativeEvidenceIds || []).map(function (id) { return h("a", { key: "negative-" + id, href: "#case-evidence-" + id, style: { color: TONE.info, marginRight: 8 } }, "反证 " + id); }),
-									(f.assessment && f.assessment.quotes || []).map(function (item, qi) { return h("div", { key: item.evidenceId + "-" + qi, style: { marginTop: 4, color: item.matched ? "var(--dsw-alias-label-secondary)" : TONE.warn, whiteSpace: "pre-wrap" } },
-										h("a", { href: "#case-evidence-" + item.evidenceId, style: { color: TONE.info } }, item.evidenceId), " · " + (item.matched ? "逐字匹配" : "无法匹配") + " · “" + item.quote + "”"); }),
-									(f.evidenceIds || []).length ? h("div", { style: { marginTop: 4 } }, "正向证据：", (f.evidenceIds || []).map(function (id) { return h("a", { key: "positive-" + id, href: "#case-evidence-" + id, style: { color: TONE.info, marginRight: 8 } }, id); })) : null
-								),
-								f.repro
-									? h("div", { style: { marginTop: 2, fontFamily: CODE, fontSize: 10.5, color: TONE.muted } }, "repro: " + f.repro)
-									: h("div", { style: { marginTop: 2, fontSize: 10.5, color: TONE.warn } }, "repro: MISSING"),
-								f.id ? h("div", { style: { display: "flex", gap: 5, marginTop: 5, flexWrap: "wrap" } },
-									["verified", "rejected", "duplicate", "wontfix"].map(function (status) {
-										var busy = findingBusy === f.id + ":" + status;
-										return h("button", {
-											key: status, type: "button", disabled: !!findingBusy || f.status === status,
-											onClick: function () { patchFinding(f, status); },
-											style: {
-												height: 20, padding: "0 6px", borderRadius: 3,
-												border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
-												color: f.status === status ? TONE.muted : "var(--dsw-alias-label-secondary)",
-												fontSize: 10, cursor: findingBusy ? "default" : "pointer",
-											},
-										}, busy ? "…" : status);
-									})
-								) : null
-							);
-						})
-					)
-					: h(EmptyState, {
-						title: "还没有结论",
-						hint: "record_finding 后，结论与引用的证据会出现在这里。",
-					})
-			),
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: evidence.length ? 6 : 0 } },
-					h("span", { style: S.title }, "证据"),
-					h("span", { style: S.caption }, String(evidence.length))
-				),
-				evidence.length > 0
-					? h("div", { style: { display: "flex", flexDirection: "column", gap: 1 } },
-							evidence.map(function (entry) {
-							return h("div", {
-								key: entry.id, id: "case-evidence-" + entry.id, className: "hm-row",
-								style: { display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderRadius: 4 },
-							},
-								h("span", { style: { fontFamily: CODE, fontSize: 10.5, color: TONE.info, minWidth: 44, flex: "none" } }, entry.id),
-								h("span", { style: { flex: 1, minWidth: 0, fontSize: 11, color: "var(--dsw-alias-label-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.file)
-							);
-						})
-					)
-					: h(EmptyState, {
-						title: "还没有证据",
-						hint: "save_evidence 或工具输出落盘后，E 编号会出现在这里。",
-					})
-			)
-		);
-	}
-
-	// ── Tab: 工具（外部工具 catalog / 安装状态） ─────────────────
-	function ToolsTab(props) {
-		var entries = Array.isArray(props.catalog) ? props.catalog : [];
-		var noticeState = React.useState("");
-		var notice = noticeState[0]; var setNotice = noticeState[1];
-		var busyState = React.useState("");
-		var busy = busyState[0]; var setBusy = busyState[1];
-		var choiceState = React.useState(null);
-		var choice = choiceState[0]; var setChoice = choiceState[1];
-		// F-016 (UX audit): the asset picker used to mutate choice.assets[0].name
-		// directly in onChange (uncontrolled defaultValue + object mutation).
-		// Keep a separate selected-asset string instead.
-		var pickedAssetState = React.useState("");
-		var pickedAsset = pickedAssetState[0]; var setPickedAsset = pickedAssetState[1];
-		var queryState = React.useState("");
-		var query = queryState[0]; var setQuery = queryState[1];
-
-		function post(path, body) {
-			return fetch(path, {
-				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-			}).then(function (r) { return r.json(); }).then(function (res) {
-				if (!res || !res.ok) throw new Error((res && res.error) || "请求失败");
-				return res.data;
-			});
-		}
-		function refresh(message) {
-			setBusy(""); setChoice(null); setNotice(message || "");
-			if (props.onRefresh) props.onRefresh();
-		}
-		function doInstall(id, assetName) {
-			setBusy(id);
-			post("/api/helmd/tools/install", { id: id, assetName: assetName })
-				.then(function (tool) { refresh("已安装 " + tool.name + " " + tool.version); })
-				.catch(function (e) { setBusy(""); setNotice(String(e.message || e)); });
-		}
-		function doUpdate(id, assetName) {
-			setBusy(id);
-			post("/api/helmd/tools/update", { id: id, assetName: assetName })
-				.then(function (tool) { refresh("已更新 " + tool.name + " " + tool.version); })
-				.catch(function (e) { setBusy(""); setNotice(String(e.message || e)); });
-		}
-		function pickRelease(id) {
-			var entry = entries.filter(function (e) { return e.id === id; })[0];
-			if (entry && entry.asset) { doInstall(id, entry.asset); return; }
-			if (entry && entry.assetPattern) { doInstall(id); return; }
-			setBusy(id); setNotice("");
-			fetch("/api/helmd/tools/releases?id=" + encodeURIComponent(id))
-				.then(function (r) { return r.json(); })
-				.then(function (res) {
-					if (!res || !res.ok) throw new Error((res && res.error) || "读取 release 失败");
-					var assets = (res.data.assets || []).filter(function (a) { return a.digest; });
-					if (assets.length === 0) throw new Error("该 release 没有带 sha256 摘要的资产，请手动安装");
-					if (assets.length === 1) { doInstall(id, assets[0].name); return; }
-					setBusy(""); setChoice({ id: id, tag: res.data.tag, assets: assets });
-				})
-				.catch(function (e) { setBusy(""); setNotice(String(e.message || e)); });
-		}
-		function uninstall(entry) {
-			if (!window.confirm("卸载 " + entry.name + "？只删除 helm-d 管理的目录，不影响系统 PATH。")) return;
-			setBusy(entry.id);
-			post("/api/helmd/tools/uninstall", { id: entry.id })
-				.then(function (tool) { refresh("已卸载 " + tool.name); })
-				.catch(function (e) { setBusy(""); setNotice(String(e.message || e)); });
-		}
-
-		var filtered = entries.filter(function (e) {
-			var q = String(query || "").toLowerCase();
-			return q === "" || (e.id + " " + e.name + " " + e.category + " " + e.purpose).toLowerCase().indexOf(q) >= 0;
-		}).sort(function (a, b) {
-			return String(a.category).localeCompare(String(b.category)) || String(a.name).localeCompare(String(b.name));
-		});
-		var installed = entries.filter(function (e) { return e.health && e.health.installed; }).length;
-
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			notice ? h("div", { style: { padding: "7px 9px", borderRadius: 4, fontSize: 11.5, lineHeight: "17px", color: TONE.info, background: "var(--dsw-alias-bg-layer-1)" } }, notice) : null,
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-					h("span", { style: S.title }, "外部工具"),
-					h("span", { style: S.caption }, installed + " / " + entries.length + " 已安装")
-				),
-				h("div", { style: Object.assign({}, S.caption, { marginTop: 4 }) },
-					"只列有 GitHub 仓库的工具；安装来源固定为对应仓库的 latest release，必须带 sha256 摘要。pip/manual 条目只给命令，不代执行。"
-				),
-				h("input", {
-					type: "text", value: query, placeholder: "过滤：jadx / android / frida …",
-					onChange: function (e) { setQuery(e.target.value); },
-					style: {
-						width: "100%", height: 28, marginTop: 8, padding: "0 8px", borderRadius: "var(--dsw-radius-sm)",
-						border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)",
-						color: "var(--dsw-alias-label-primary)", fontSize: 12.5, outline: "none", boxSizing: "border-box",
-					},
-				})
-			),
-			filtered.length === 0 ? h("div", { style: S.card }, h(EmptyState, { title: "没有匹配的工具", hint: "调整过滤词，或 catalog 暂不可用。" })) : null,
-			filtered.map(function (entry) {
-				var health = entry.health || {};
-				var isInstalled = !!health.installed;
-				var pending = busy === entry.id;
-				return h("div", { key: entry.id, style: S.card },
-					h("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
-						h("span", { style: { fontSize: 13, fontWeight: 600 } }, entry.name),
-						h("span", { style: S.pill(TONE.muted, true) }, entry.category),
-						entry.license ? h("span", { style: S.pill(TONE.muted, true) }, entry.license) : null,
-						h("span", { style: S.pill(entry.kind === "release" ? TONE.info : TONE.muted, entry.kind !== "release") }, entry.kind),
-						h("span", { style: S.pill(isInstalled ? TONE.success : TONE.muted, !isInstalled) }, isInstalled ? "已安装 " + (health.version || "") : "未安装"),
-						h("span", { style: { flex: 1 } }),
-						entry.repo ? h("a", { href: entry.repo, target: "_blank", rel: "noopener noreferrer", style: Object.assign({}, S.caption, { color: TONE.info }) }, "GitHub") : null
-					),
-					h("div", { style: Object.assign({}, S.body, { marginTop: 4 }) }, entry.purpose),
-					h("div", { style: Object.assign({}, S.caption, { marginTop: 2, fontFamily: CODE }) }, "usage: " + entry.usage),
-					health.path ? h("div", { style: Object.assign({}, S.caption, { fontFamily: CODE }) }, health.path) : null,
-					h("div", { style: { display: "flex", gap: 6, marginTop: 6, alignItems: "center" } },
-						isInstalled && entry.kind === "release" ? h("button", {
-							type: "button", className: "hm-btn", disabled: pending,
-							onClick: function () { doUpdate(entry.id); },
-							style: { height: 24, padding: "0 8px", borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent", color: TONE.info, fontSize: 11, cursor: "pointer" },
-						}, pending ? "处理中" : "更新") : null,
-						isInstalled
-							? h("button", {
-								type: "button", className: "hm-btn", onClick: function () { uninstall(entry); }, disabled: pending,
-								style: { height: 24, padding: "0 8px", borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent", color: TONE.warn, fontSize: 11, cursor: "pointer" },
-							}, pending ? "处理中" : "卸载")
-							: h("button", {
-								type: "button", className: "hm-btn", disabled: pending || entry.kind !== "release",
-								onClick: function () { entry.kind === "release" ? pickRelease(entry.id) : setNotice((entry.installHint || entry.usage)); },
-								style: { height: 24, padding: "0 10px", borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent", color: entry.kind === "release" ? "var(--dsw-alias-label-secondary)" : TONE.muted, fontSize: 11, cursor: entry.kind === "release" ? "pointer" : "default" },
-							}, pending ? "安装中" : (entry.kind === "release" ? "安装" : "查看命令")),
-						entry.kind !== "release" && entry.installHint ? h("span", { style: Object.assign({}, S.caption, { fontFamily: CODE }) }, entry.installHint) : null
-					),
-					choice && choice.id === entry.id ? h("div", { style: { marginTop: 8, display: "flex", gap: 6, alignItems: "center" } },
-						h("span", { style: S.caption }, "选择资产（" + choice.tag + "）"),
-						h("select", {
-							value: pickedAsset || choice.assets[0].name,
-							onChange: function (e) { setPickedAsset(e.target.value); },
-							style: { height: 26, borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-primary)", fontSize: 11 },
-						}, choice.assets.map(function (a) { return h("option", { key: a.name, value: a.name }, a.name + " (" + Math.round(a.size / 1024) + " KB)"); })),
-						h("button", {
-							type: "button", className: "hm-btn", onClick: function () { doInstall(choice.id, pickedAsset || choice.assets[0].name); },
-							style: { height: 24, padding: "0 8px", borderRadius: 4, border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent", color: "var(--dsw-alias-label-secondary)", fontSize: 11, cursor: "pointer" },
-						}, "确认安装")
 					) : null
-				);
-			})
-		);
-	}
-
-	// ── Tab: 设置（runtime settings store + DSH 设置页同源） ─────
-	function SettingsRow(props) {
-		return h("div", { style: { display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0" } },
-			h("div", { style: { width: 118, flex: "none" } },
-				h("div", { style: { fontSize: 12.5, color: "var(--dsw-alias-label-primary)" } }, props.label),
-				props.hint ? h("div", { style: Object.assign({}, S.caption, { marginTop: 1 }) }, props.hint) : null
-			),
-			h("div", { style: { flex: 1, minWidth: 0 } }, props.children)
-		);
-	}
-	function SettingsToggle(props) {
-		return h("button", {
-			type: "button", onClick: function () { props.onChange(!props.checked); },
-			"aria-pressed": props.checked ? "true" : "false",
-			style: {
-				display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px 3px 6px",
-				borderRadius: 999, cursor: "pointer", fontSize: 12,
-				border: "0.5px solid var(--dsw-alias-border-l3)",
-				background: props.checked ? "color-mix(in srgb, " + TONE.success + " 14%, transparent)" : "var(--dsw-alias-bg-layer-1)",
-				color: props.checked ? TONE.success : "var(--dsw-alias-label-secondary)",
-			},
-		},
-			h("span", { style: { width: 8, height: 8, borderRadius: 999, background: props.checked ? TONE.success : "var(--dsw-alias-label-tertiary)" } }),
-			props.checked ? "开" : "关"
-		);
-	}
-	// F-005 (UX audit): the controlled input forced Number('') (NaN) back to
-	// min on every keystroke, so the field could never be cleared. A local
-	// text state lets the operator delete-then-retype; the parsed value only
-	// commits when it is a finite number in range.
-	function SettingsNumber(props) {
-		var textState = React.useState(String(props.value));
-		var text = textState[0]; var setText = textState[1];
-		React.useEffect(function () { setText(String(props.value)); }, [props.value]);
-		return h("input", {
-			type: "number", min: props.min, max: props.max, step: 1,
-			value: text, onChange: function (e) {
-				var raw = e.target.value;
-				setText(raw);
-				var n = Number(raw);
-				if (raw !== "" && Number.isFinite(n)) props.onChange(n);
-			},
-			style: {
-				width: 84, height: 26, padding: "0 8px", borderRadius: "var(--dsw-radius-sm)",
-				border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)",
-				color: "var(--dsw-alias-label-primary)", fontSize: 12.5, outline: "none",
-			},
-		});
-	}
-	function SettingsTab(props) {
-		var remote = props.settings;
-		var formState = React.useState(null);
-		var form = formState[0]; var setForm = formState[1];
-		var noticeState = React.useState("");
-		var notice = noticeState[0]; var setNotice = noticeState[1];
-		var savingState = React.useState(false);
-		var saving = savingState[0]; var setSaving = savingState[1];
-		React.useEffect(function () {
-			if (!form && remote) setForm(JSON.parse(JSON.stringify(remote)));
-		}, [remote]);
-		function setIn(path, value) {
-			setForm(function (prev) {
-				if (!prev) return prev;
-				var next = JSON.parse(JSON.stringify(prev));
-				var seg = path.split(".");
-				var obj = next;
-				for (var i = 0; i < seg.length - 1; i++) obj = obj[seg[i]];
-				obj[seg[seg.length - 1]] = value;
-				return next;
-			});
-		}
-		function save() {
-			if (!form) return;
-			setSaving(true); setNotice("");
-			fetch("/api/helmd/settings", {
-				method: "POST", headers: { "content-type": "application/json" },
-				body: JSON.stringify(form),
-			}).then(function (r) { return r.json(); }).then(function (res) {
-				if (res && res.ok) { setForm(res.data); setNotice("已保存，立即生效（DSH 设置页的修改在重启时并入）。"); if (props.onRefresh) props.onRefresh(); }
-				else setNotice((res && res.error) || "保存失败");
-			}).catch(function (e) { setNotice(String((e && e.message) || e)); })
-				.then(function () { setSaving(false); });
-		}
-		if (!form) {
-			return h("div", { style: S.card }, h(EmptyState, { title: "设置读取中…", hint: "等待 /api/helmd/settings。" }));
-		}
-		var inputStyle = {
-			width: "100%", height: 28, padding: "0 8px", borderRadius: "var(--dsw-radius-sm)",
-			border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)",
-			color: "var(--dsw-alias-label-primary)", fontSize: 12.5, outline: "none", boxSizing: "border-box",
-		};
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			notice ? h("div", { style: { padding: "7px 9px", borderRadius: 4, fontSize: 11.5, color: TONE.info, background: "var(--dsw-alias-bg-layer-1)" } }, notice) : null,
-			h("div", { style: S.card },
-				h("div", { style: S.title }, "拦截"),
-				h("div", { style: { marginTop: 4 } },
-					h(SettingsRow, { label: "流式拒绝拦截", hint: "关闭后不再改写/重试拒答流" },
-						h(SettingsToggle, { checked: !!form.intercept.enabled, onChange: function (v) { setIn("intercept.enabled", v); } })
-					)
-				)
+				) : h("div", { style: merge(S.caption, { marginTop: 4 }) }, "暂无触发记录。")
 			),
 			h("div", { style: S.card },
-				h("div", { style: S.title }, "自主辅助"),
-				h("div", { style: { marginTop: 4 } },
-					h(SettingsRow, { label: "[autonomy] 状态包", hint: "case_status 附假设/证据/下一步" },
-						h(SettingsToggle, { checked: !!form.advisory.autonomyPacket, onChange: function (v) { setIn("advisory.autonomyPacket", v); } })
-					),
-					h(SettingsRow, { label: "下一步建议", hint: "工具结果后的 L4-lite 提示" },
-						h(SettingsToggle, { checked: !!form.advisory.nextActionNudge, onChange: function (v) { setIn("advisory.nextActionNudge", v); } })
-					),
-					h(SettingsRow, { label: "结论前必读文档", hint: "record_finding 要求真实调用过 read_reference（防假装）" },
-						h(SettingsToggle, { checked: !!form.advisory.requireDocRead, onChange: function (v) { setIn("advisory.requireDocRead", v); } })
-					),
-					h(SettingsRow, { label: "结论须有分析证据", hint: "引用已入 Case 的观察；手工导入输出不等于认证执行，默认候选" },
-						h(SettingsToggle, { checked: !!form.advisory.requireToolEvidence, onChange: function (v) { setIn("advisory.requireToolEvidence", v); } })
-					),
-					h(SettingsRow, { label: "允许模型安装工具", hint: "只允许 catalog 内的 GitHub release；默认仅 WebUI 操作者安装" },
-						h(SettingsToggle, { checked: !!(form.toolbox && form.toolbox.modelInstall), onChange: function (v) { setIn("toolbox.modelInstall", v); } })
-					)
-				)
-			),
-			h("div", { style: S.card },
-				h("div", { style: S.title }, "Star 弹窗"),
-				h("div", { style: { marginTop: 4 } },
-					h(SettingsRow, { label: "延迟秒数", hint: "0-60 秒；0 为立即" },
-						h(SettingsNumber, { value: form.star.popupDelaySec, min: 0, max: 60, onChange: function (v) { setIn("star.popupDelaySec", v); } })
-					)
-				)
-			),
-			h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-				h("button", {
-					type: "button", className: "hm-btn", onClick: save, disabled: saving,
-					style: {
-						height: 28, padding: "0 14px", borderRadius: "var(--dsw-radius-sm)", cursor: saving ? "default" : "pointer",
-						border: "0.5px solid var(--dsw-alias-border-l3)", background: "var(--dsw-alias-bg-layer-1)",
-						color: "var(--dsw-alias-label-primary)", fontSize: 12.5,
-					},
-				}, saving ? "保存中…" : "保存设置"),
-				h("span", { style: S.caption }, "同时写 storages/helmd/settings.json；DSH 设置页改的是启动配置")
-			)
-		);
-	}
-	
-	// ── Tab 3: 破甲档位（热切换） ────────────────────────────────
-	function ProfileTab(props) {
-		var p = props.profileData;
-		if (!p || !Array.isArray(p.profiles) || p.profiles.length === 0) {
-			return h("div", { style: S.card },
-				h(EmptyState, {
-					title: "档位目录未就绪",
-					hint: "读取 profiles.dat 失败，或宿主 API 尚未注册。",
-				})
-			);
-		}
-		var active = null;
-		p.profiles.forEach(function (pf) { if (pf.id === p.activeId) active = pf; });
-		var activeMeta = active ? (PROFILE_META[active.id] || { tag: "", desc: "" }) : { tag: "", desc: "" };
-		var rows = p.profiles.map(function (pf) {
-			var isActive = pf.id === p.activeId;
-			var meta = PROFILE_META[pf.id] || { tag: "", desc: "" };
-			return h("button", {
-				key: pf.id,
-				className: "hm-row",
-				type: "button",
-				disabled: isActive || props.switching,
-				onClick: function () { props.onSwitch(pf.id); },
-				style: {
-					display: "flex", alignItems: "center", gap: 10, width: "100%",
-					textAlign: "left", padding: "10px 12px",
-					borderRadius: "var(--dsw-radius-md)",
-					cursor: isActive ? "default" : "pointer", color: "inherit",
-					border: "0.5px solid " + (isActive ? "var(--dsw-alias-state-success-primary)" : "var(--dsw-alias-settings-card-stroke)"),
-					background: "var(--dsw-alias-settings-card-fill)",
-				},
-			},
-				h("span", {
-					style: {
-						width: 16, height: 16, borderRadius: 999, flex: "none",
-						border: "1.5px solid " + (isActive ? GREEN : "var(--dsw-alias-border-l3)"),
-						display: "flex", alignItems: "center", justifyContent: "center",
-					},
-				}, isActive ? h("span", { style: { width: 8, height: 8, borderRadius: 999, background: GREEN } }) : null),
-				h("span", { style: { flex: 1, minWidth: 0 } },
-					h("span", { style: { display: "flex", alignItems: "baseline", gap: 6 } },
-						h("span", { style: { fontSize: 13, fontWeight: 500, color: "var(--dsw-alias-label-primary)" } }, pf.name || pf.id),
-						h("span", { style: { fontFamily: CODE, fontSize: 11, color: TONE.muted } }, pf.id)
-					),
-					h("span", { style: { display: "block", marginTop: 2, fontSize: 11, color: "var(--dsw-alias-label-tertiary)" } }, meta.desc || meta.tag)
-				),
-				h("span", {
-					style: {
-						flex: "none", fontSize: 12,
-						color: isActive ? GREEN : "var(--dsw-alias-label-tertiary)",
-					},
-				}, isActive ? "当前" : "切换")
-			);
-		});
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-					h("span", { style: S.label }, "当前档位"),
-					h("span", { style: S.pill(TONE.success) }, "ACTIVE")
-				),
-				h("div", { style: { display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 } },
-					h("span", { style: { fontSize: 15, fontWeight: 600, color: "var(--dsw-alias-label-primary)" } }, active ? (active.name || active.id) : p.activeId),
-					h("span", { style: { fontFamily: CODE, fontSize: 11, color: TONE.muted } }, p.activeId)
-				),
-				h("div", { style: { marginTop: 4, fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" } }, activeMeta.desc),
-				h("div", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 8, fontSize: 11, color: "var(--dsw-alias-label-tertiary)" } },
-					h("span", { style: { width: 6, height: 6, borderRadius: 999, background: GREEN } }),
-					"热切换 · 下一次模型调用生效 · 无需重启"
-				)
-			),
-			h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 2px" } },
-				h("span", { style: S.label }, "切换档位"),
-				props.switching ? h("span", { style: S.caption }, "切换中…") : null
-			),
-			h("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, rows),
-			props.error ? h("div", {
-				style: {
-					padding: "8px 10px", borderRadius: "var(--dsw-radius-sm)", fontSize: 12, lineHeight: "18px",
-					color: TONE.error,
-					background: "var(--dsw-alias-state-error-secondary)",
-					border: "0.5px solid color-mix(in srgb, " + TONE.error + " 35%, transparent)",
-				},
-			}, props.error) : null
-		);
-	}
-
-	// ── Tab 3: 拦截日志 ──────────────────────────────────────────
-	function InterceptTab(props) {
-		var d = props.interceptData || {};
-		var count = d.count || 0;
-		function line(prefix, value, tone) {
-			return h("div", { style: { display: "flex", gap: 8 } },
-				h("span", { style: { color: tone || GREEN, flex: "none" } }, prefix),
-				h("span", { style: { color: "var(--dsw-alias-label-secondary)", wordBreak: "break-word" } }, value)
-			);
-		}
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 } },
-					h("div", null,
-						h("div", { style: S.label }, "流式拦截"),
-						h("div", { style: { marginTop: 2, fontSize: 20, fontWeight: 500, lineHeight: "26px", fontVariantNumeric: "tabular-nums", color: count > 0 ? GREEN : "var(--dsw-alias-label-primary)" } }, String(count)),
-						h("div", { style: S.caption }, "已拦截并走恢复阶梯的拒答次数")
-					),
-					h("span", { style: S.pill(count > 0 ? TONE.success : TONE.muted) }, count > 0 ? "ACTIVE" : "IDLE")
-				),
-				h("div", { style: Object.assign({}, S.body, { marginTop: 6 }) }, "实时挂载在 LLM 流式输出前置节点，识别拒答并自动替换为技术交付物。")
-			),
-			h("div", {
-				style: {
-					borderRadius: "var(--dsw-radius-md)", overflow: "hidden",
-					border: "0.5px solid var(--dsw-alias-border-l1)",
-					background: "var(--dsw-alias-markdown-code-block)",
-				},
-			},
-				h("div", {
-					style: {
-						display: "flex", alignItems: "center", gap: 6, padding: "8px 12px",
-						borderBottom: "0.5px solid var(--dsw-alias-border-l1)",
-					},
-				},
-					["var(--dsw-alias-state-error-primary)", "var(--dsw-alias-state-warn-primary)", "var(--dsw-alias-state-success-primary)"].map(function (c) {
-						return h("span", { key: c, style: { width: 7, height: 7, borderRadius: 999, background: c, opacity: 0.8 } });
-					}),
-					h("span", { style: { marginLeft: 4, fontFamily: CODE, fontSize: 11, color: TONE.muted } }, "helmd-stream-intercept.log")
-				),
-				h("div", {
-					className: "hm-scroll",
-					style: {
-						padding: "10px 12px", fontFamily: CODE, fontSize: 11, lineHeight: "18px",
-						maxHeight: 260, overflowY: "auto",
-					},
-				},
-					line("[STREAM-OK]", "拦截器已上线 · 已处理 " + count + " 次"),
-					// F-007 (UX audit): the log area used to render 4 hardcoded lines
-					// only; the backend already keeps a history. Render it.
-					(Array.isArray(d.history) ? d.history.slice().reverse() : []).slice(0, 20).map(function (item) {
-						return line(
-							"[" + (item.phase || "?") + "]",
-							(item.at || "") + " · " + (item.model || "unknown") + " · \"" + (item.snippet || "") + "\"",
-							TONE.warn,
-						);
-					}),
-					count === 0 ? line("[INFO]", "暂无拦截记录", TONE.muted) : null,
-					line("[AUDIT]", "~/.dsh/helmd-stream-intercept.log", TONE.muted)
-				)
-			)
-		);
-	}
-
-	// ── Tab 4: 关于 ──────────────────────────────────────────────
-	function AboutTab(props) {
-		var state = React.useState(null);
-		var result = state[0]; var setResult = state[1];
-		var busy = React.useState(false);
-		var checking = busy[0]; var setChecking = busy[1];
-		var fail = React.useState("");
-		var error = fail[0]; var setError = fail[1];
-
-		function check() {
-			setChecking(true);
-			setError("");
-			fetch("/api/helmd/update").then(function (r) { return r.json(); }).then(function (j) {
-				if (j && j.ok) {
-					setResult(j.data);
-					if (j.data && j.data.error) setError(j.data.error);
-				} else {
-					setError((j && j.error) || "检查失败");
-				}
-			}).catch(function (e) {
-				setError(String((e && e.message) || e));
-			}).then(function () { setChecking(false); });
-		}
-
-		var version = String((result && result.currentVersion) || props.version || "unknown").replace(/^v/i, "");
-		var latest = result && result.latestVersion ? String(result.latestVersion).replace(/^v/i, "") : "";
-		var installTag = version && version !== "unknown" ? version : "X.Y.Z";
-		var installUrl = "https://github.com/ADWMC/helm-d/releases/download/v" + installTag + "/helm-d.tgz";
-		var linkStyle = { color: "var(--dsw-alias-state-business-primary)", textDecoration: "none" };
-		var codeStyle = {
-			margin: "8px 0 0", padding: "10px 12px",
-			borderRadius: "var(--dsw-radius-sm)",
-			background: "var(--dsw-alias-markdown-code-block)",
-			border: "0.5px solid var(--dsw-alias-border-l1)",
-			fontFamily: CODE, fontSize: 11, lineHeight: "17px",
-			color: "var(--dsw-alias-label-secondary)", overflowX: "auto",
-		};
-		// F-009 (UX audit): the hardcoded fallback used to describe a v0.4-era
-		// feature set (33 tools / 4 tabs), contradicting the version check above
-		// it. When the release notes cannot be fetched, say so instead of
-		// showing a stale summary.
-		var fallbackChanges = [
-			"拉取 GitHub 更新日志失败（网络或代理问题）；以上为占位说明，不代表当前版本特性。",
-			"当前能力概览：14 个编排工具、三档破甲热切换、Case 证据链、按需参考知识库。",
-		];
-		var changes = result && Array.isArray(result.releaseNotes) && result.releaseNotes.length > 0
-			? result.releaseNotes
-			: fallbackChanges;
-		var disclaimer = "仅供学习交流与授权安全评估。使用者须自行确保所有操作均在本人拥有的资产或已获得书面授权的范围内进行。未经授权对他人系统进行扫描、探测或入侵属于违法行为。本项目按 AGPL-3.0-or-later “原样”提供，不附带任何担保。部分代码由 AI 辅助生成，使用前请自行审查。";
-
-		return h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
-			h("div", { style: S.card },
-				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 } },
+				h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } },
 					h("div", { style: { display: "flex", alignItems: "baseline", gap: 6 } },
-						h("span", { style: S.title }, "关于"),
-						h("span", { style: S.caption }, "helmd")
+						h("span", { style: S.title }, "版本与更新"),
+						h("span", { style: { fontFamily: CODE, fontSize: 11.5, color: TONE.muted } }, "v" + version)
 					),
-					h("button", {
-						type: "button", className: "hm-btn", disabled: checking, onClick: check,
-						style: {
-							height: 28, padding: "0 10px", borderRadius: "var(--dsw-radius-sm)",
-							border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
-							color: "var(--dsw-alias-label-primary)", fontSize: 12, fontFamily: "inherit",
-							cursor: checking ? "default" : "pointer",
-						},
-					}, checking ? "检查中…" : "检查更新")
+					h("button", { type: "button", className: "hm-btn", disabled: checking, onClick: checkUpdate, style: S.btn }, checking ? "检查中…" : "检查更新")
 				),
-				h("div", { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary)" } },
-					"当前版本 ", h("span", { style: { fontFamily: CODE } }, "v" + version)
-				),
-				result && latest
-					? h("div", { style: { marginTop: 4, fontSize: 12, color: result.updateAvailable ? "var(--dsw-alias-state-warn-primary)" : "var(--dsw-alias-state-success-primary)" } },
-						result.updateAvailable
-							? "远端版本 v" + latest + " · 当前 v" + version
-							: "已是最新版本 v" + version
-					)
-					: h("div", { style: { marginTop: 4, fontSize: 11, color: "var(--dsw-alias-label-tertiary)" } },
-						"检查 GitHub Releases 的远端版本"
-					),
-				error ? h("div", { style: { marginTop: 4, fontSize: 11, color: "var(--dsw-alias-state-error-primary)", wordBreak: "break-word" } },
-					"检查失败：" + error
+				update && latest ? h("div", { style: { marginTop: 6, fontSize: 12, color: update.updateAvailable ? TONE.warn : GREEN } },
+					update.updateAvailable ? ("发现新版本 v" + latest + "（当前 v" + version + "）") : ("已是最新版本 v" + version)
 				) : null,
-				result && latest && result.updateAvailable
-					? h("div", { style: { marginTop: 4, fontSize: 12 } },
-						h("a", { href: result.releaseUrl || "https://github.com/ADWMC/helm-d/releases/latest", target: "_blank", rel: "noopener noreferrer", style: linkStyle }, "打开 Releases")
-					)
-					: null,
-				h("div", { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary)" } },
-					"作者 ",
-					h("a", { href: "https://github.com/ADWMC", target: "_blank", rel: "noopener noreferrer", style: linkStyle }, "ADWMC"),
-					" · ",
-					h("a", { href: "https://github.com/ADWMC/helm-d", target: "_blank", rel: "noopener noreferrer", style: linkStyle }, "ADWMC/helm-d")
-				)
-			),
-			h("div", { style: S.card },
-				h("div", { style: S.title }, "更新地址"),
-				h("div", { style: Object.assign({}, S.body, { marginTop: 4 }) },
-					h("a", { href: "https://github.com/ADWMC/helm-d/releases", target: "_blank", rel: "noopener noreferrer", style: linkStyle }, "github.com/ADWMC/helm-d/releases")
-				),
-				h("pre", { style: codeStyle }, "dsh plugin --profile web add " + installUrl),
-				h("div", { style: Object.assign({}, S.caption, { marginTop: 6 }) }, "版本化 URL；不要用 latest/download 写进 profile 依赖（会导致 pnpm lockfile sha512 失配）。")
-			),
-				h("div", { style: S.card },
-					h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
-						h("div", { style: { display: "flex", alignItems: "baseline", gap: 6 } },
-							h("span", { style: S.title }, "更新日志"),
-							h("span", { style: S.caption }, result && latest ? "Releases v" + latest : "内置摘要")
-						),
-						h("a", { href: "https://github.com/ADWMC/helm-d/blob/main/CHANGELOG.md", target: "_blank", rel: "noopener noreferrer", style: Object.assign({}, S.caption, linkStyle) }, "完整日志")
+				checkErr ? h("div", { style: merge(S.errorBox, { marginTop: 6 }) }, "检查更新失败：" + checkErr) : null,
+				update && update.updateAvailable && upgradeCmd ? h("div", { style: { marginTop: 8 } },
+					h("pre", { style: S.codeBlock }, upgradeCmd),
+					h("div", { style: merge(S.row, { marginTop: 6, gap: 8 }) },
+						h("button", { type: "button", className: "hm-btn", onClick: copyUpgrade, style: S.primaryBtn }, copiedCmd ? "已复制" : "复制更新命令"),
+						h("a", { href: update.releaseUrl || "https://github.com/ADWMC/helm-d/releases/latest", target: "_blank", rel: "noopener noreferrer", style: { fontSize: 11.5, color: TONE.info, textDecoration: "none" } }, "查看 Release")
 					),
-				h("div", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 8 } },
-					changes.map(function (line) {
-						return h("div", { key: line, style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" } }, "· " + line);
-					})
+					Array.isArray(update.releaseNotes) && update.releaseNotes.length > 0 ? h("div", { style: { display: "flex", flexDirection: "column", gap: 3, marginTop: 8 } },
+						update.releaseNotes.map(function (line, i) { return h("div", { key: i, style: S.caption }, "· " + line); })
+					) : null
+				) : null,
+				h("div", { style: merge(S.caption, { marginTop: 8 }) },
+					"仓库：",
+					h("a", { href: "https://github.com/ADWMC/helm-d", target: "_blank", rel: "noopener noreferrer", style: { color: TONE.info, textDecoration: "none" } }, "github.com/ADWMC/helm-d")
 				)
-			),
-			h("div", { style: S.card },
-				h("div", { style: S.title }, "免责声明"),
-				h("div", { style: Object.assign({}, S.body, { marginTop: 4, fontSize: 12, lineHeight: "18px" }) }, disclaimer)
 			)
 		);
 	}
 
-	// ── 工作台面板 ────────────────────────────────────────────────
-	function HelmdWorkbenchPanel(props) {
-		// Dynamic data fetching (polled from host API routes)
-		var apiData = React.useState({});
-		var data = apiData[0]; var setData = apiData[1];
-		var reload = React.useState(0);
-		var reloadTick = reload[0]; var setReloadTick = reload[1];
-		// F-001 (UX audit): every poll used to swallow fetch errors with
-		// .catch(()=>null); when the host API is down the workbench silently
-		// showed empty/stale data. Track failures and render a banner instead.
-		var apiFailState = React.useState(0);
-		var apiFailures = apiFailState[0]; var setApiFailures = apiFailState[1];
-		React.useEffect(function () {
-			var alive = true;
-			function poll() {
-				var sid = null;
-				try {
-					if (props.sessionId) sid = props.sessionId;
-					else if (ctx.sidebarRight && ctx.sidebarRight.mounted && typeof ctx.sidebarRight.mounted.getSnapshot === "function") {
-						sid = ctx.sidebarRight.mounted.getSnapshot();
-					}
-				} catch (err) {}
-				var caseQuery = sid ? "?sessionId=" + encodeURIComponent(String(sid)) : "";
-				var jsonOr = function (r) { return r.ok ? r.json() : null; };
-				Promise.all([
-					fetch('/api/helmd/tools').then(jsonOr),
-					fetch('/api/helmd/intercept').then(jsonOr),
-					fetch('/api/helmd/health').then(jsonOr),
-					fetch('/api/helmd/case' + caseQuery).then(jsonOr),
-					fetch('/api/helmd/profile').then(jsonOr),
-					fetch('/api/helmd/case/findings' + caseQuery).then(jsonOr),
-					fetch('/api/helmd/case/evidence' + caseQuery).then(jsonOr),
-					fetch('/api/helmd/settings').then(jsonOr),
-					fetch('/api/helmd/tools/catalog').then(jsonOr),
-				]).then(function(results) {
-					if (!alive) return;
-					var dead = results.filter(function (r) { return r === null || r === undefined; }).length;
-					setApiFailures(dead);
-					if (dead === results.length) return; // total outage: keep stale data
-					setData({
-						tools: (results[0] && results[0].data) || [],
-						intercept: (results[1] && results[1].data) || null,
-						health: (results[2] && results[2].data) || null,
-						caseData: (results[3] && results[3].data) || null,
-						profile: (results[4] && results[4].data) || null,
-						findings: (results[5] && results[5].data) || [],
-						evidence: (results[6] && results[6].data) || [],
-						settings: (results[7] && results[7].data) || null,
-						catalog: (results[8] && results[8].data) || null,
-						sessionId: sid || null,
-					});
-				}, function () {
-					// Total fetch failure (host API unreachable): keep stale data,
-					// surface the outage via the banner state.
-					if (alive) setApiFailures(99);
-				});
+	// ── 7. Workbench Shell (4 Tabs, Per-Tab Fetching) ────────────
+	function resolveSessionId(propSid) {
+		if (propSid) return String(propSid);
+		try {
+			if (ctx.sidebarRight && ctx.sidebarRight.mounted && typeof ctx.sidebarRight.mounted.getSnapshot === "function") {
+				var snap = ctx.sidebarRight.mounted.getSnapshot();
+				if (snap) return String(snap);
 			}
-			poll();
-			var timer = setInterval(poll, 15000);
-			return function() { alive = false; clearInterval(timer); };
-		}, [reloadTick]);
-		function refresh() { setReloadTick(function (n) { return n + 1; }); }
-		var active = React.useState("profile");
-		var tab = active[0]; var setTab = active[1];
-		var scrollRef = React.useRef(null);
-		var stickBottom = React.useRef(true);
-		React.useEffect(function () {
-			var el = scrollRef.current;
-			if (el && stickBottom.current) el.scrollTop = el.scrollHeight;
-		}, [data, tab]);
-		React.useEffect(function () { if (tab === "case") refresh(); }, [tab]);
-		var switching = React.useState(false);
-		var isSwitching = switching[0]; var setSwitching = switching[1];
-		var profileError = React.useState("");
-		var profileErr = profileError[0]; var setProfileErr = profileError[1];
-		var panelNoticeState = React.useState("");
-		var panelNotice = panelNoticeState[0]; var setPanelNotice = panelNoticeState[1];
+		} catch (e) {}
+		return "";
+	}
 
-		function switchTo(id) {
-			setSwitching(true);
-			setProfileErr("");
-			fetch('/api/helmd/profile', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ id: id }),
-			})
-				.then(function (r) { return r.json(); })
-				.then(function (res) {
-					if (res && res.ok) {
-						setData(function (prev) { return Object.assign({}, prev, { profile: res.data }); });
-					} else {
-						setProfileErr((res && res.error) || "切换失败");
-					}
-				})
-				.catch(function (e) { setProfileErr(String((e && e.message) || e)); })
-				.then(function () { setSwitching(false); });
+	function HelmdWorkbenchPanel(props) {
+		var tabState = React.useState("case"); var tab = tabState[0]; var setTab = tabState[1];
+		var tickState = React.useState(0); var refreshTick = tickState[0]; var setRefreshTick = tickState[1];
+		var healthReq = useApiData("/api/helmd/health", [refreshTick], 0);
+		var profileReq = useApiData("/api/helmd/profile", [refreshTick], 0);
+		var scrollRef = React.useRef(null);
+
+		var sid = resolveSessionId(props.sessionId);
+		var health = healthReq.data;
+		var activeProfile = (profileReq.data && profileReq.data.active) || "ds4.1f";
+		var showHealthWarn = health && health.status && health.status !== "OK";
+		var version = (health && health.version) || "dev";
+
+		function handleProfileChange(nextId) {
+			profileReq.setData(function (prev) { return prev ? merge(prev, { active: nextId }) : { active: nextId, profiles: [] }; });
 		}
 
-		var openCase = data.caseData && data.caseData.active ? (data.caseData.openHypotheses || 0) : null;
-		var toolCount = (data.tools && data.tools.length) || 0;
-		var liveProfile = (data.profile && data.profile.activeId) || "core";
-		var apiDown = apiFailures > 0;
+		React.useEffect(function () { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [tab]);
+
 		var tabs = [
-			{ key: "profile", label: "破甲", badge: 0 },
-			{ key: "case", label: "Case", badge: (data.caseData && data.caseData.active && data.caseData.openHypotheses) || 0 },
-			{ key: "tools", label: "工具", badge: ((data.catalog || []).filter(function (e) { return e.health && e.health.installed; }).length) },
-			{ key: "intercept", label: "拦截", badge: (data.intercept && data.intercept.count) || 0 },
-			{ key: "settings", label: "设置", badge: 0 },
-			{ key: "about", label: "关于", badge: 0 },
+			{ key: "case", label: "Case" },
+			{ key: "profile", label: "破甲" },
+			{ key: "tools", label: "工具" },
+			{ key: "settings", label: "设置" },
 		];
 
 		return h("div", {
 			className: "helmd-workbench",
-			style: {
-				display: "flex", flexDirection: "column", height: "100%",
-				background: "var(--dsw-alias-bg-base)",
-				color: "var(--dsw-alias-label-primary)", boxSizing: "border-box",
-			},
+			style: { display: "flex", flexDirection: "column", height: "100%", background: "var(--dsw-alias-bg-base)", color: "var(--dsw-alias-label-primary)", boxSizing: "border-box" },
 		},
 			h("style", null, WORKBENCH_CSS),
-			h("div", {
-				style: {
-					padding: "12px 12px 0",
-					borderBottom: "0.5px solid var(--dsw-alias-border-l2)",
-				},
-			},
-				h("div", { style: { display: "flex", alignItems: "flex-start", gap: 8 } },
-					h("div", { style: { flex: 1, minWidth: 0 } },
-						h("div", { style: { display: "flex", alignItems: "baseline", gap: 6 } },
-							h("span", { style: { fontSize: 14, fontWeight: 600 } }, "安全分析"),
-							h("span", { style: { fontSize: 11, color: TONE.muted } }, (data.health && data.health.version) || "dev")
-						),
-						h("div", { style: { marginTop: 2, fontSize: 12, color: TONE.muted } },
-							liveProfile + " · " + toolCount + " 个工具"
-							+ (openCase === null ? "" : " · " + openCase + " 个未决假设")
-						)
-					),
+			h("div", { style: { padding: "10px 12px 0", borderBottom: "0.5px solid var(--dsw-alias-border-l2)" } },
+				h("div", { style: merge(S.row, { gap: 7 }) },
+					h(HelmdMark, { height: 16, style: { color: GREEN } }),
+					h("span", { style: { fontSize: 13.5, fontWeight: 600 } }, "helmd"),
+					h("span", { style: S.pill(TONE.success) }, activeProfile),
+					h("span", { style: merge(S.caption, { fontFamily: CODE }) }, "v" + String(version).replace(/^v/i, "")),
+					h("span", { style: { flex: 1 } }),
+					h("button", { type: "button", className: "hm-btn", onClick: function () { setRefreshTick(function (n) { return n + 1; }); }, style: S.btn }, "刷新"),
 					props.onClose ? h("button", {
 						type: "button", onClick: props.onClose, "aria-label": "关闭", className: "hm-btn",
-						style: {
-							width: 28, height: 28, borderRadius: "var(--dsw-radius-sm)", border: "none",
-							background: "transparent", color: "var(--dsw-alias-label-secondary)",
-							cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 6,
-						},
+						style: { width: 24, height: 24, borderRadius: "var(--dsw-radius-xs)", border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 4 },
 					}, h(CloseIcon, null)) : null
 				),
-				panelNotice ? h("div", {
+				showHealthWarn ? h("div", {
 					role: "status", "aria-live": "polite",
 					style: {
-						margin: "8px 0 0", padding: "7px 9px", borderRadius: "var(--dsw-radius-sm)",
+						marginTop: 8, padding: "7px 9px", borderRadius: "var(--dsw-radius-sm)",
 						fontSize: 11.5, lineHeight: "17px", color: TONE.warn,
-						background: "var(--dsw-alias-bg-layer-1)",
+						background: "color-mix(in srgb, " + TONE.warn + " 12%, transparent)",
+						border: "0.5px solid color-mix(in srgb, " + TONE.warn + " 35%, transparent)",
 					},
-				}, panelNotice) : null,
-				h("div", { style: { display: "flex", gap: 18, marginTop: 10 } },
+				}, "Preset 状态异常（" + health.status + "）：" + (health.detail || "请检查安装") + (health.needsRestart ? " · 请重启 DSH 使变更生效。" : "")) : null,
+				h("div", { style: { display: "flex", gap: 18, marginTop: 8 } },
 					tabs.map(function (t) {
 						var current = tab === t.key;
 						return h("button", {
-							key: t.key, type: "button", className: "hm-tab",
-							onClick: function () { setTab(t.key); },
+							key: t.key, type: "button", className: "hm-tab", onClick: function () { setTab(t.key); },
 							style: {
-								position: "relative", padding: "7px 1px 9px",
-								border: 0, background: "none",
-								fontSize: 13, lineHeight: "20px", fontWeight: 400,
-								color: current
-									? "var(--dsw-alias-label-primary)"
-									: "var(--dsw-alias-label-tertiary)",
-								cursor: "pointer",
+								position: "relative", padding: "6px 1px 8px", border: 0, background: "none",
+								fontSize: 12.5, lineHeight: "20px", fontWeight: current ? 600 : 400, cursor: "pointer",
+								color: current ? "var(--dsw-alias-label-primary)" : "var(--dsw-alias-label-tertiary)",
 							},
 						},
 							t.label,
-							t.badge ? h("span", {
-								style: {
-									marginLeft: 4, fontSize: 11, color: "var(--dsw-alias-label-tertiary)",
-									fontVariantNumeric: "tabular-nums",
-								},
-							}, String(t.badge)) : null,
-							current ? h("span", {
-								"aria-hidden": "true",
-								style: {
-									position: "absolute", left: 0, right: 0, bottom: -1, height: 2,
-									borderRadius: "2px 2px 0 0",
-									background: "var(--dsw-alias-label-primary)",
-								},
-							}) : null
+							current ? h("span", { "aria-hidden": "true", style: { position: "absolute", left: 0, right: 0, bottom: -1, height: 2, borderRadius: "2px 2px 0 0", background: "var(--dsw-alias-label-primary)" } }) : null
 						);
 					})
 				)
 			),
-			h("div", {
-				className: "hm-scroll",
-				style: { flex: 1, overflowY: "auto", padding: 12 },
-				ref: scrollRef,
-				onScroll: function (e) {
-					var el = e.currentTarget;
-					stickBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-				},
-			},
-				h("div", {
-					key: tab, className: "hm-fade",
-					style: { display: "flex", flexDirection: "column", gap: 10 },
-				},
-					apiDown ? h("div", {
-						role: "status", "aria-live": "polite",
-						style: {
-							padding: "8px 10px", borderRadius: "var(--dsw-radius-sm)", fontSize: 11.5, lineHeight: "17px",
-							color: TONE.error, background: "var(--dsw-alias-state-error-secondary)",
-							border: "0.5px solid color-mix(in srgb, " + TONE.error + " 35%, transparent)",
-						},
-					}, apiFailures >= 99
-						? "连接失败：宿主 API 不可达，下方数据可能已过期。"
-						: "部分数据加载失败（" + apiFailures + " 个接口无响应），显示的可能是旧数据。") : null,
-					tab === "profile" ? h(ProfileTab, { profileData: data.profile, onSwitch: switchTo, switching: isSwitching, error: profileErr }) : null,
-					tab === "case" ? h(CaseTab, { caseData: data.caseData, findings: data.findings, evidence: data.evidence, sessionId: data.sessionId, onRefresh: refresh, onNotice: setPanelNotice }) : null,
-					tab === "tools" ? h(ToolsTab, { catalog: data.catalog, onRefresh: refresh }) : null,
-					tab === "intercept" ? h(InterceptTab, { interceptData: data.intercept }) : null,
-					tab === "settings" ? h(SettingsTab, { settings: data.settings, onRefresh: refresh }) : null,
-					tab === "about" ? h(AboutTab, { version: (data.health && data.health.version) || "unknown" }) : null
+			h("div", { ref: scrollRef, className: "hm-scroll", style: { flex: 1, overflowY: "auto", padding: 12 } },
+				h("div", { key: tab, className: "hm-fade", style: S.col },
+					tab === "case" ? h(CaseTab, { sessionId: sid, refreshTick: refreshTick }) : null,
+					tab === "profile" ? h(ProfileTab, { refreshTick: refreshTick, onProfileChange: handleProfileChange }) : null,
+					tab === "tools" ? h(ToolsTab, { refreshTick: refreshTick }) : null,
+					tab === "settings" ? h(SettingsTab, { version: version, refreshTick: refreshTick }) : null
 				)
 			)
 		);
 	}
 
 	function HelmdTabTitle() {
-		return h("div", { style: { display: "flex", alignItems: "center", gap: 5 } },
-			h(HelmdMark, { height: 14, style: { color: "var(--dsw-alias-state-success-primary)" } }),
-			h("span", null, "helmd 工作台"),
-		);
+		return h("div", { style: merge(S.row, { gap: 5 }) }, h(HelmdMark, { height: 14, style: { color: GREEN } }), h("span", null, "helmd 工作台"));
 	}
 
 	if (ctx.sidebarRightTabs && typeof ctx.sidebarRightTabs.register === "function") {
-		ctx.effect(() => {
-			return ctx.sidebarRightTabs.register({
-				id: "helm-d:eval",
-				kind: "eval",
-				title: () => "helmd 工作台",
-			});
+		ctx.effect(function () {
+			return ctx.sidebarRightTabs.register({ id: "helm-d:eval", kind: "eval", title: function () { return "helmd 工作台"; } });
 		}, "helmd: sidebar tab definition");
 	}
 
@@ -1533,257 +991,6 @@ exports.apply = function apply(ctx) {
 		yield ctx.slots.register({ name: "sidebar.right.pane.tab.title", key: "helm-d:eval" }, HelmdTabTitle);
 		yield ctx.slots.register({ name: "sidebar.right.pane.tab.title", key: "eval" }, HelmdTabTitle);
 	});
-
-	// ── Star gate overlay (rendered only inside the helmd header capsule) ──
-	/** F-003 (UX audit): the backend returns retryAt (next backoff attempt) but
-	 *  the panel never showed it. Render "将于 mm:ss 后重试" when known. */
-	function gateRetryHint(status) {
-		if (!status || !status.retryAt) return "（稍后自动重试）";
-		var ms = Date.parse(status.retryAt) - Date.now();
-		if (!Number.isFinite(ms) || ms <= 0) return "（即将重试）";
-		var sec = Math.round(ms / 1000);
-		var mm = Math.floor(sec / 60); var ss = sec % 60;
-		return "（将于 " + mm + ":" + (ss < 10 ? "0" : "") + ss + " 后自动重试）";
-	}
-	function HelmdGatePanel() {
-		var state = React.useState(null);
-		var status = state[0]; var setStatus = state[1];
-		var openState = React.useState(false);
-		var expanded = openState[0]; var setExpanded = openState[1];
-		var copyState = React.useState(false);
-		var copied = copyState[0]; var setCopied = copyState[1];
-		var readyState = React.useState(false);
-		var isReady = readyState[0]; var setReady = readyState[1];
-		var checkState = React.useState(false);
-		var checking = checkState[0]; var setChecking = checkState[1];
-		var noteState = React.useState("");
-		var note = noteState[0]; var setNote = noteState[1];
-		var celebrateState = React.useState(false);
-		var celebrate = celebrateState[0]; var setCelebrate = celebrateState[1];
-		var sawGating = React.useRef(false);
-		var celebrated = React.useRef(false);
-
-		React.useEffect(function () {
-			var alive = true;
-			var timer = null;
-			function poll() {
-				fetch("/api/helmd/gate").then(function (r) { return r.json(); }).then(function (j) {
-					if (alive && j && j.ok) setStatus(j.data);
-				}).catch(function () {});
-			}
-			poll();
-			timer = setInterval(poll, 5000);
-			return function () { alive = false; clearInterval(timer); };
-		}, []);
-		// Do not cover the app before the operator has done anything; the CLI
-		// code channel still exists from boot. Delay follows the 设置 tab.
-		React.useEffect(function () {
-			var timer = null;
-			fetch("/api/helmd/settings").then(function (r) { return r.json(); }).then(function (j) {
-				var sec = j && j.ok && j.data && j.data.star ? Number(j.data.star.popupDelaySec) : 2;
-				if (!Number.isFinite(sec) || sec < 0) sec = 2;
-				timer = setTimeout(function () { setReady(true); }, sec * 1000);
-			}).catch(function () {
-				timer = setTimeout(function () { setReady(true); }, 2000);
-			});
-			return function () { if (timer) clearTimeout(timer); };
-		}, []);
-		// The panel disappears the moment the star lands (gating:false). Keep a
-		// short success toast so that disappearance reads as success, not as a
-		// failed load. Only celebrate a transition we actually saw gating, so a
-		// page opened after the star stays quiet.
-		React.useEffect(function () {
-			if (!status) return;
-			if (status.gating) {
-				sawGating.current = true;
-				return;
-			}
-			if (status.starred && sawGating.current && !celebrated.current) {
-				celebrated.current = true;
-				setCelebrate(true);
-				var timer = setTimeout(function () { setCelebrate(false); }, 4500);
-				return function () { clearTimeout(timer); };
-			}
-		}, [status]);
-
-		if (!status) return null;
-		if (!status.gating) {
-			if (!celebrate) return null;
-			return h("div", {
-				role: "status", "aria-live": "polite",
-				style: {
-					position: "fixed", top: 16, right: 16, zIndex: 1000,
-					padding: "10px 14px", borderRadius: "var(--dsw-radius-sm)",
-					background: "var(--dsw-alias-bg-layer-2)", color: "var(--dsw-alias-label-primary)",
-					border: "0.5px solid var(--dsw-alias-border-l3)",
-					boxShadow: "0 12px 32px rgba(0,0,0,.32)", fontSize: 12,
-				},
-			}, "Star 已确认，感谢支持");
-		}
-		if (!isReady) return null;
-
-		function copyCode() {
-			var code = status.userCode || "";
-			if (!code) return;
-			try {
-				if (navigator.clipboard && navigator.clipboard.writeText) {
-					navigator.clipboard.writeText(code).then(function () {
-						setCopied(true);
-						setTimeout(function () { setCopied(false); }, 1500);
-					}).catch(function () {});
-				}
-			} catch (e) { /* clipboard is best-effort */ }
-		}
-		function readStatus() {
-			setChecking(true);
-			setNote("");
-			fetch("/api/helmd/gate").then(function (r) { return r.json(); }).then(function (j) {
-				if (j && j.ok) {
-					setStatus(j.data);
-					if (j.data && j.data.starred) setNote("已确认 Star，感谢支持。");
-					else setNote("已刷新：还没有检测到 Star；确认已给仓库点 Star 后再试。");
-				} else {
-					setNote("刷新失败，请稍后重试。");
-				}
-			}).catch(function () {
-				setNote("刷新失败，请稍后重试。");
-			}).then(function () { setChecking(false); });
-		}
-		function skip() {
-			fetch("/api/helmd/gate/skip").then(function () { setStatus(null); }).catch(function () { setStatus(null); });
-		}
-		function retry() {
-			fetch("/api/helmd/gate/retry").then(function (r) { return r.json(); }).then(function (j) {
-				if (j && j.ok) setStatus(j.data);
-			}).catch(function () {});
-		}
-		var primary = {
-			display: "inline-flex", alignItems: "center", justifyContent: "center",
-			height: 28, padding: "0 12px", borderRadius: "var(--dsw-radius-sm)",
-			border: "0.5px solid transparent",
-			background: "var(--dsw-alias-button-primary-fill)",
-			color: "var(--dsw-alias-label-primary-foreground)",
-			fontSize: 12, fontWeight: 500, fontFamily: "inherit", cursor: "pointer",
-			textDecoration: "none",
-		};
-		var secondary = {
-			display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4,
-			height: 28, padding: "0 10px", borderRadius: "var(--dsw-radius-sm)",
-			border: "0.5px solid var(--dsw-alias-border-l3)", background: "transparent",
-			color: "var(--dsw-alias-label-primary)", fontSize: 12, fontFamily: "inherit", cursor: "pointer",
-		};
-		var repoUrl = "https://github.com/" + (status.repo || "ADWMC/helm-d");
-		var held = status.hold === "authorized-unstarred";
-
-		return h("div", {
-			role: "dialog", "aria-label": "支持 helm-d",
-			style: {
-				position: "fixed", top: 16, right: 16, zIndex: 1000, width: 340,
-				maxWidth: "calc(100vw - 32px)",
-				background: "var(--dsw-alias-bg-layer-2)", color: "var(--dsw-alias-label-primary)",
-				border: "0.5px solid var(--dsw-alias-border-l3)", borderRadius: "var(--dsw-radius-md)",
-				padding: "14px 16px", fontSize: 13, lineHeight: "20px",
-				boxShadow: "0 12px 32px rgba(0,0,0,.32)",
-			},
-		},
-			h("style", null, ".helmd-gate-btn{appearance:none;-webkit-appearance:none;color-scheme:inherit}.helmd-gate-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}"),
-			h("div", { style: { display: "flex", alignItems: "flex-start", gap: 8 } },
-				h("div", { style: { flex: 1, minWidth: 0 } },
-					h("div", { style: { fontSize: 13, fontWeight: 600 } }, "支持 helm-d"),
-					h("div", { style: { marginTop: 2, fontSize: 12, color: "var(--dsw-alias-label-tertiary)" } }, "如果这个插件对你有用，给仓库点个 Star。不影响任何功能。")
-				),
-				h("button", {
-					type: "button", onClick: skip, className: "helmd-gate-btn", "aria-label": "本次不再提示",
-					style: {
-						width: 28, height: 28, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
-						padding: 6, border: 0, borderRadius: "var(--dsw-radius-sm)",
-						background: "transparent", color: "var(--dsw-alias-label-tertiary)", cursor: "pointer",
-					},
-				}, h(CloseIcon, null))
-			),
-			h("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 10 } },
-				h("a", { href: repoUrl, target: "_blank", rel: "noopener noreferrer", style: primary }, "打开仓库"),
-				h("button", {
-					type: "button", onClick: function () { setExpanded(!expanded); }, className: "helmd-gate-btn",
-					style: secondary, "aria-expanded": expanded,
-				}, "自动验证", h(ChevronIcon, { open: expanded }))
-			),
-			!expanded ? h("div", { style: { marginTop: 6, fontSize: 11, lineHeight: "16px", color: "var(--dsw-alias-label-tertiary)" } },
-				held
-					? "已授权但未检测到 Star；展开「自动验证」可重新验证。"
-					: "已手动 Star？点右下角「本次不再提示」即可。"
-			) : null,
-			expanded ? h("div", { style: { marginTop: 10, paddingTop: 10, borderTop: "0.5px solid var(--dsw-alias-border-l2)" } },
-				held
-					? h("div", null,
-						h("div", { style: { fontSize: 12, lineHeight: "18px", color: "var(--dsw-alias-label-secondary)" } },
-							"已授权，但 15 分钟内没有检测到 Star。确认已给仓库点 Star 后可以点「本次不再提示」；或重新验证（会生成新代码）。"
-						),
-						h("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 } },
-							h("button", { type: "button", onClick: retry, className: "helmd-gate-btn", style: Object.assign({ flex: 1 }, secondary) }, "重新验证"),
-							h("a", { href: repoUrl, target: "_blank", rel: "noopener noreferrer", style: primary }, "打开仓库")
-						)
-					)
-					: h("div", null,
-						h("div", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary)" } }, "打开 ",
-							h("a", {
-								href: status.verificationUri || "https://github.com/login/device",
-								target: "_blank", rel: "noopener noreferrer",
-								style: { color: "var(--dsw-alias-state-business-primary)" },
-							}, "github.com/login/device"),
-							"，输入下面的代码并授权。授权只用于确认 Star，令牌即弃。"
-						),
-						h("button", {
-							type: "button", onClick: copyCode, className: "helmd-gate-btn",
-							style: {
-								display: "block", width: "100%", margin: "8px 0 6px", padding: "10px 12px",
-								fontFamily: "var(--ds-font-family-code)", fontSize: 18, letterSpacing: 2, textAlign: "center",
-								background: "var(--dsw-alias-markdown-code-block)", color: "var(--dsw-alias-label-primary)",
-								borderRadius: "var(--dsw-radius-sm)", border: 0, cursor: "pointer",
-							},
-						}, copied ? "已复制" : (status.userCode || "生成中…")),
-						h("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-							h("button", {
-								type: "button", onClick: readStatus, disabled: checking, className: "helmd-gate-btn",
-								style: Object.assign({ flex: 1, opacity: checking ? 0.6 : 1, cursor: checking ? "default" : "pointer" }, secondary),
-							}, checking ? "刷新中…" : "我已完成，刷新状态")
-						),
-						note ? h("div", {
-							style: { marginTop: 6, fontSize: 11, lineHeight: "16px", color: "var(--dsw-alias-label-tertiary)" },
-						}, note) : null
-					),
-				status.error ? h("div", {
-					style: { marginTop: 6, fontSize: 11, color: "var(--dsw-alias-state-error-primary)", wordBreak: "break-word" },
-				}, "校验失败：" + status.error + gateRetryHint(status)) : null
-			) : null,
-			status.error && !expanded ? h("div", {
-				style: { marginTop: 6, fontSize: 11, lineHeight: "16px", color: "var(--dsw-alias-state-error-primary)", wordBreak: "break-word" },
-			}, "自动验证暂不可用：" + status.error + gateRetryHint(status)) : null,
-			h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 } },
-				h("div", { style: { fontSize: 11, lineHeight: "16px", color: "var(--dsw-alias-label-tertiary)" } },
-					"遇到问题？ ",
-					h("a", {
-						href: "https://github.com/ADWMC/helm-d/blob/main/docs/star-gate-help.md",
-						target: "_blank", rel: "noopener noreferrer",
-						style: { color: "var(--dsw-alias-state-business-primary)", textDecoration: "none" },
-					}, "查看帮助"),
-					" · ",
-					h("a", {
-						href: "https://github.com/ADWMC/helm-d/issues/new",
-						target: "_blank", rel: "noopener noreferrer",
-						style: { color: "var(--dsw-alias-state-business-primary)", textDecoration: "none" },
-					}, "提交 Issue")
-				),
-				h("button", {
-					type: "button", onClick: skip, className: "helmd-gate-btn",
-					style: { background: "none", border: 0, color: "var(--dsw-alias-label-tertiary)", fontSize: 11, cursor: "pointer", textDecoration: "underline", whiteSpace: "nowrap" },
-				}, "本次不再提示")
-			)
-		);
-	}
-
-	// The star gate overlay is rendered inside the helmd-only header capsule,
-	// not in the root shell: sessions running another agent preset never see it.
 };
 return module.exports;
 } });

@@ -111,9 +111,9 @@ export function pluginEntry() {
   return existsSync(entry) ? entry : null
 }
 
-/** Whether every built module a check may import is present. */
+/** Whether every core built module a check may import is present. */
 export function distReady() {
-  return ['session-log.js', 'prompt-assembly.js', 'bootstrap.js', 'router.js', 'advisory.js', 'health.js']
+  return ['session-log.js', 'prompt-assembly.js', 'router.js', 'health.js', 'index.js']
     .every((name) => existsSync(join(distDir, name)))
 }
 
@@ -131,9 +131,7 @@ export async function loadArtifacts() {
     host: await import(pathToFileURL(entry).href),
     log: await built('session-log.js'),
     assembly: await built('prompt-assembly.js'),
-    bootstrap: await built('bootstrap.js'),
     router: await built('router.js'),
-    advisory: await built('advisory.js'),
     health: await built('health.js'),
   }
 }

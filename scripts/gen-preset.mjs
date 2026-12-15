@@ -367,6 +367,80 @@ function rewriteEntryHeader(header, meta) {
   return out
 }
 
+// ── cross-host availability guards ─────────────────────────────────────────
+// Host-version-specific platform plugins that exist on only a subset of the
+// supported dsh interval (0.2.0-rc.1 .. 0.3.0-rc.2+). Guarding them with a
+// `disabled: !!js` expression lets Cordis skip absent plugins BEFORE import()
+// instead of failing mountPreset() on older or newer hosts.
+const GUARDED_HOST_PLUGINS = new Map([
+  ['time-context', '@deepseek-ai/dsh-time-context'],
+  ['tool-schedule', '@deepseek-ai/dsh-tool-schedule'],
+  ['tool-cordis', '@deepseek-ai/dsh-tool-cordis'],
+  ['tool-document', '@deepseek-ai/dsh-tool-document'],
+  ['tool-office', '@deepseek-ai/dsh-tool-office'],
+])
+
+// Renamed/replaced host plugin pairs: whichever side the source host standard
+// carries, emit the sibling row too (both guarded) so one shipped preset patch
+// mounts cleanly across <= 0.2.3-alpha.2 (tool-office) and >= 0.2.3-alpha.3
+// / 0.3.x (tool-document) without import failures.
+const SIBLING_COMPAT_PAIRS = new Map([
+  ['tool-document', { id: 'tool-office', pkg: '@deepseek-ai/dsh-tool-office' }],
+  ['tool-office', { id: 'tool-document', pkg: '@deepseek-ai/dsh-tool-document' }],
+])
+
+/**
+ * Build a single-line Cordis `!!js` expression for `disabled:` that returns
+ * `false` (enabled) iff `pkg` is resolvable on the running host, else `true`.
+ * Checks `ctx.get('pluginPackages')` first (authoritative when profile runtime
+ * interception is active on dsh >= 0.2.1), then falls back to `createRequire`
+ * anchored at the entry tree's `baseUrl` and host `@deepseek-ai/dsh-web-app` /
+ * `@deepseek-ai/dsh` scopes for older hosts and nested layouts.
+ */
+function availabilityGuard(pkg) {
+  const p = JSON.stringify(pkg)
+  return (
+    `(() => { `
+    + `const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; `
+    + `if (!b) return true; `
+    + `const pp = ctx.get?.('pluginPackages'); `
+    + `if (pp?.packageOf) { if (pp.packageOf(${p}, b)) return false; if (pp.resolution) return true; } `
+    + `const cr = process.getBuiltinModule?.('node:module')?.createRequire; `
+    + `if (!cr) return true; `
+    + `const has = (r) => { for (const s of [${p}, ${p} + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; `
+    + `if (has(cr(b))) return false; `
+    + `for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { `
+    + `try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; `
+    + `if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } `
+    + `} catch {} } `
+    + `return true })()`
+  )
+}
+
+function renderGuardedRow(base, id, pkg) {
+  const idPad = ' '.repeat(base)
+  const keyPad = ' '.repeat(base + 2)
+  return [
+    `${idPad}- id: ${id}`,
+    `${keyPad}name: '${pkg}'`,
+    `${keyPad}disabled: !!js ${JSON.stringify(availabilityGuard(pkg))}`,
+  ]
+}
+
+function applyAvailabilityGuard(rowLines, base, fallbackPkg) {
+  const keyPrefix = ' '.repeat(base + 2)
+  if (rowLines.some((l) => l.startsWith(`${keyPrefix}disabled:`))) return rowLines
+  const nameIdx = rowLines.findIndex((l) => l.startsWith(`${keyPrefix}name:`))
+  let pkg = fallbackPkg
+  if (nameIdx >= 0) {
+    const m = rowLines[nameIdx].match(/name:\s*['"]?([^'"\s]+)['"]?/)
+    if (m) pkg = m[1]
+  }
+  const guardLine = `${keyPrefix}disabled: !!js ${JSON.stringify(availabilityGuard(pkg))}`
+  const insertAt = nameIdx >= 0 ? nameIdx + 1 : rowLines.length
+  return [...rowLines.slice(0, insertAt), guardLine, ...rowLines.slice(insertAt)]
+}
+
 function generate(hostText, personaText) {
   const lines = hostText.replace(/\r\n/g, '\n').split('\n')
   // Trailing blank line from the final newline: it would land between the last
@@ -386,15 +460,35 @@ function generate(hostText, personaText) {
     if (!line.trim()) continue
     if (line.length - line.trimStart().length <= pIndent) { end = i; break }
   }
-  let personaStart = -1
-  let personaEnd = -1
+  const rowStarts = []
   for (let i = pi + 1; i < end; i++) {
-    if (!lines[i].startsWith(`${basePrefix}- id: `)) continue
-    if (lines[i].startsWith(`${basePrefix}- id: persona`) && personaStart < 0) personaStart = i
-    else if (personaStart >= 0) { personaEnd = i; break }
+    if (lines[i].startsWith(`${basePrefix}- id: `)) {
+      rowStarts.push({ index: i, id: lines[i].slice(`${basePrefix}- id: `.length).trim() })
+    }
   }
-  if (personaStart < 0) throw new Error('host standard has no top-level `persona` row in plugins')
-  if (personaEnd < 0) personaEnd = end
+  if (!rowStarts.some((r) => r.id === 'persona')) {
+    throw new Error('host standard has no top-level `persona` row in plugins')
+  }
+  const hostIdSet = new Set(rowStarts.map((r) => r.id))
+  const preambleEnd = rowStarts.length > 0 ? rowStarts[0].index : end
+  const transformedPluginLines = [...lines.slice(pi, preambleEnd)]
+  for (let r = 0; r < rowStarts.length; r++) {
+    const row = rowStarts[r]
+    const nextStart = r + 1 < rowStarts.length ? rowStarts[r + 1].index : end
+    const rowLines = lines.slice(row.index, nextStart)
+    if (row.id === 'persona') {
+      transformedPluginLines.push(...renderPersonaRow(base))
+      continue
+    }
+    const guarded = GUARDED_HOST_PLUGINS.has(row.id)
+      ? applyAvailabilityGuard(rowLines, base, GUARDED_HOST_PLUGINS.get(row.id))
+      : rowLines
+    transformedPluginLines.push(...guarded)
+    const sibling = SIBLING_COMPAT_PAIRS.get(row.id)
+    if (sibling && !hostIdSet.has(sibling.id)) {
+      transformedPluginLines.push(...renderGuardedRow(base, sibling.id, sibling.pkg))
+    }
+  }
   const helmdRow = [
     `${basePrefix}- id: helmd`,
     `${' '.repeat(base + 2)}name: '@adwmc/helm-d/agent'`,
@@ -405,9 +499,7 @@ function generate(hostText, personaText) {
   }
   const outLines = [
     ...rewriteEntryHeader(lines.slice(insertIdx, pi), presetMeta()),
-    ...lines.slice(pi, personaStart),
-    ...renderPersonaRow(base),
-    ...lines.slice(personaEnd, end),
+    ...transformedPluginLines,
     ...helmdRow,
     ...lines.slice(end),
   ]
@@ -420,7 +512,11 @@ function generate(hostText, personaText) {
 function assertShape(hostText, out, personaText, base) {
   const hostIds = pluginRowIds(hostText)
   const outIds = pluginRowIds(out)
-  const expect = [...hostIds, 'helmd'].sort()
+  const extra = []
+  for (const [id, sibling] of SIBLING_COMPAT_PAIRS) {
+    if (hostIds.includes(id) && !hostIds.includes(sibling.id)) extra.push(sibling.id)
+  }
+  const expect = [...hostIds, ...extra, 'helmd'].sort()
   const got = [...outIds].sort()
   if (JSON.stringify(got) !== JSON.stringify(expect)) {
     throw new Error(`row id set mismatch\n  expected: ${expect.join(', ')}\n  got:      ${got.join(', ')}`)
@@ -429,11 +525,21 @@ function assertShape(hostText, out, personaText, base) {
     const count = outIds.filter((candidate) => candidate === id).length
     if (count !== 1 && id !== '_') throw new Error(`duplicated row id: ${id} (x${count})`)
   }
+  const basePrefix = ' '.repeat(base)
+  for (const id of GUARDED_HOST_PLUGINS.keys()) {
+    if (!outIds.includes(id)) continue
+    const rStart = out.indexOf(`${basePrefix}- id: ${id}\n`)
+    if (rStart < 0) throw new Error(`guarded row ${id} missing`)
+    const rNext = out.indexOf(`\n${basePrefix}- id: `, rStart + 1)
+    const rBlock = rNext < 0 ? out.slice(rStart) : out.slice(rStart, rNext)
+    if (!rBlock.includes(`${' '.repeat(base + 2)}disabled: !!js `)) {
+      throw new Error(`guarded row ${id} missing disabled: !!js availability guard`)
+    }
+  }
   if ((out.match(/@adwmc\/helm-d/g) ?? []).length !== 1) throw new Error('preset must declare helmd exactly once')
   if (!out.includes('- id: preset-helmd')) throw new Error('entry row `- id: preset-helmd` missing')
   if (!out.includes("name: '@deepseek-ai/dsh-agent-preset'")) throw new Error('entry must declare @deepseek-ai/dsh-agent-preset')
 
-  const basePrefix = ' '.repeat(base)
   const pStart = out.indexOf(`${basePrefix}- id: persona`)
   if (pStart < 0) throw new Error('persona row missing from output')
   const pNext = out.indexOf(`${basePrefix}- id: `, pStart + 1)

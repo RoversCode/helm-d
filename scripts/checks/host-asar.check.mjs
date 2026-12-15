@@ -93,7 +93,12 @@ try {
     mkdirSync(resources, { recursive: true })
     copyFileSync(archive, join(resources, 'app.asar'))
     const presetProbe = join(anchor, 'preset.patch.yml')
-    copyFileSync(join(distDir, '..', 'preset.generated.patch.yml'), presetProbe)
+    // Generate a patch matching the archive's captured standard (0.2.2-rc.5) so
+    // self-anchoring verifies OK even as the shipped preset advances to newer hosts.
+    execFileSync(process.execPath, [join(here, '..', 'gen-preset.mjs'), '--out', presetProbe], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOST_STANDARD_YML: join(fixtures, newest.standard.fixture) },
+    })
     const probe = join(anchor, 'probe.mjs')
     writeFileSync(probe, [
       "import { pathToFileURL } from 'node:url'",
@@ -110,7 +115,7 @@ try {
     const parsed = JSON.parse(stdout)
     assert.equal(parsed.hostPath, `${join(resources, 'app.asar')}!${ENTRY}`,
       'process.execPath must anchor <exe dir>/resources/app.asar')
-    assert.equal(parsed.status, 'OK', 'the shipped artifact must match the self-anchored host')
+    assert.equal(parsed.status, 'OK', 'a matching preset must report OK against the self-anchored host')
   })
 } finally {
   for (const key of ['DSH_DESKTOP_APP_ASAR', 'DSH_HOST_STANDARD_YML', 'HELMD_PRESET_PATCH']) {

@@ -4,7 +4,7 @@
 // workbench HTTP API on `webServer`.
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -12,7 +12,10 @@ import { registerHelmdApi } from './api-routes.js'
 import { packageRoot } from './seam.js'
 
 export const name = 'helmd-health'
-export const inject = { optional: ['webServer'] } as const
+// Cordis 4 treats every object key in `inject` as a required service name (not `{ optional: [...] }`);
+// `apply()` attaches to `webServer` conditionally via `ctx.inject(['webServer'], ...)` so non-web
+// profiles (TUI/headless) activate cleanly and web profiles register routes as soon as `webServer` mounts.
+export const inject: readonly string[] = []
 
 const FINGERPRINT_RE = /^# gen-preset: host=([0-9a-f]{64})/m
 
@@ -21,6 +24,11 @@ const HOST_STANDARD_TAILS: readonly string[][] = [
   ['@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-agent-presets', 'presets', 'standard', 'agent.cordis.yml'],
   ['@deepseek-ai', 'dsh', 'config', 'agent-presets', 'standard', 'agent.cordis.yml'],
 ]
+
+const HOST_STANDARD_HOISTED_TAIL: readonly string[] = [
+  '@deepseek-ai', 'dsh-web-app', 'presets', 'standard.patch.yml',
+]
+const HOST_DSH_PKG_TAIL: readonly string[] = ['@deepseek-ai', 'dsh', 'package.json']
 
 const DESKTOP_ASAR_ENTRIES: readonly string[] = [
   'dsh/node_modules/@deepseek-ai/dsh-web-app/presets/standard.patch.yml',
@@ -137,21 +145,55 @@ function locateHostStandard(): string | null {
       if (readAsarEntry(archive, entry) !== null) return `${archive}!${entry}`
     }
   }
-  const bases = [
-    process.env.APPDATA ? join(process.env.APPDATA, 'npm', 'node_modules') : '',
-    '/usr/local/lib/node_modules',
-    '/usr/lib/node_modules',
-  ]
+  const bases: string[] = []
+  const installDir = process.env.DSH_INSTALL_DIR?.trim()
+  if (installDir) {
+    const abs = resolve(installDir)
+    bases.push(join(abs, 'node_modules'), abs)
+  }
+  if (process.env.DSH_NODE_MODULES?.trim()) {
+    bases.push(resolve(process.env.DSH_NODE_MODULES.trim()))
+  }
+  // When running inside the live `dsh` process, walk up from the entrypoint
+  // (`process.argv[1]`) to locate the owning node_modules (nested or hoisted).
+  const entryArg = process.argv[1]?.trim()
+  if (entryArg) {
+    let cur = dirname(resolve(entryArg))
+    try { cur = dirname(realpathSync(resolve(entryArg))) } catch { /* keep unresolved */ }
+    for (let i = 0; i < 8; i++) {
+      if (existsSync(join(cur, ...HOST_DSH_PKG_TAIL))) bases.push(cur)
+      const parent = dirname(cur)
+      if (parent === cur) break
+      cur = parent
+    }
+  }
+  if (process.env.APPDATA) bases.push(join(process.env.APPDATA, 'npm', 'node_modules'))
+  bases.push('/usr/local/lib/node_modules', '/usr/lib/node_modules')
   const sep = process.platform === 'win32' ? ';' : ':'
   for (const raw of (process.env.PATH ?? '').split(sep)) {
     const dir = raw.replace(/[\\/]+$/, '')
-    if (dir !== '') bases.push(join(dir, 'node_modules'), join(dir, 'lib', 'node_modules'))
+    if (dir !== '') {
+      bases.push(
+        join(dir, 'node_modules'),
+        join(dir, 'lib', 'node_modules'),
+        join(dir, '..', 'lib', 'node_modules'),
+        join(dir, '..', 'node_modules'),
+      )
+    }
   }
+  const seenBases = new Set<string>()
   for (const base of bases) {
     if (!base) continue
+    const norm = process.platform === 'win32' ? base.toLowerCase() : base
+    if (seenBases.has(norm)) continue
+    seenBases.add(norm)
     for (const tail of HOST_STANDARD_TAILS) {
       const candidate = join(base, ...tail)
       if (existsSync(candidate)) return candidate
+    }
+    if (existsSync(join(base, ...HOST_DSH_PKG_TAIL))) {
+      const hoisted = join(base, ...HOST_STANDARD_HOISTED_TAIL)
+      if (existsSync(hoisted)) return hoisted
     }
   }
   return null

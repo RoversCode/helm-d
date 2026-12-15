@@ -5,6 +5,7 @@
 // absence of deleted legacy routes, and dispose teardown.
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -91,7 +92,8 @@ function makeContext(grants) {
   })
 }
 
-const { apply } = await import(pathToFileURL(entry).href)
+const healthMod = await import(pathToFileURL(entry).href)
+const { apply } = healthMod
 apply(makeContext([]))
 
 async function requestRaw(path, req = {}) {
@@ -349,6 +351,29 @@ try {
   await report.check('dispose tears down every registered route', () => {
     for (const cb of disposeCallbacks) cb()
     assert.equal(routes.size, 0, 'all workbench routes must unregister on dispose')
+  })
+
+  await report.check('real Cordis Context activates helmd-health and mounts routes when webServer arrives', async () => {
+    const pkgRequire = createRequire(entry)
+    const { Context } = await import(pathToFileURL(pkgRequire.resolve('@deepseek-ai/cordis')).href)
+    const cordisRoutes = new Map()
+    const ctx = new Context()
+    const fiber = ctx.plugin(healthMod)
+    try {
+      ctx.provide('webServer', {
+        register(route) {
+          const key = `${route.kind}\u0000${route.path}`
+          cordisRoutes.set(key, route)
+          return () => { cordisRoutes.delete(key) }
+        },
+      })
+      await new Promise((r) => setTimeout(r, 20))
+      assert.ok(cordisRoutes.has(`exact\u0000${ROUTE_BASE}/health`), 'helmd-health did not activate under real Cordis (check inject declaration)')
+      assert.equal(cordisRoutes.size, EXPECTED_PATHS.length, `expected ${EXPECTED_PATHS.length} routes under real Cordis, got ${cordisRoutes.size}`)
+    } finally {
+      await fiber.dispose()
+    }
+    assert.equal(cordisRoutes.size, 0, 'real Cordis fiber.dispose() must unregister every mounted route')
   })
 } finally {
   for (const [k, v] of Object.entries(savedEnv)) {

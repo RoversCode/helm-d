@@ -14,6 +14,10 @@ export function createReporter(subject) {
         console.log(`  FAIL ${name}: ${error.message}`)
       }
     },
+    /** Record a skipped sub-check without failing the suite. */
+    skip(name) {
+      console.log(`  SKIP ${name}`)
+    },
     /** Print the verdict and exit with the matching status. */
     finish() {
       console.log(failed === 0 ? `${subject}: PASS` : `${subject}: ${failed} FAILED`)

@@ -1,4 +1,4 @@
-# gen-preset: host=e40bb192ed3b835312c2acd2ccd64d3bc4b85f80a7bc95b132cb18fbee190b5d
+# gen-preset: host=c218f397bd59dc25064388c06e0940d21d6bf303bb8e2575c23eda283fbb6a2a
 
 - insert:
     - id: preset-helmd
@@ -20,6 +20,7 @@
               maxBytes: 65536
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
+            disabled: !!js "(() => { const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; if (!b) return true; const pp = ctx.get?.('pluginPackages'); if (pp?.packageOf) { if (pp.packageOf(\"@deepseek-ai/dsh-time-context\", b)) return false; if (pp.resolution) return true; } const cr = process.getBuiltinModule?.('node:module')?.createRequire; if (!cr) return true; const has = (r) => { for (const s of [\"@deepseek-ai/dsh-time-context\", \"@deepseek-ai/dsh-time-context\" + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; if (has(cr(b))) return false; for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } } catch {} } return true })()"
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
@@ -28,9 +29,6 @@
             disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              # Set false to drop the apply_patch tool beside edit.
-              applyPatch: false
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
@@ -39,6 +37,7 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
+            disabled: !!js "(() => { const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; if (!b) return true; const pp = ctx.get?.('pluginPackages'); if (pp?.packageOf) { if (pp.packageOf(\"@deepseek-ai/dsh-tool-schedule\", b)) return false; if (pp.resolution) return true; } const cr = process.getBuiltinModule?.('node:module')?.createRequire; if (!cr) return true; const has = (r) => { for (const s of [\"@deepseek-ai/dsh-tool-schedule\", \"@deepseek-ai/dsh-tool-schedule\" + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; if (has(cr(b))) return false; for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } } catch {} } return true })()"
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
@@ -127,10 +126,17 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+            disabled: !!js "(() => { const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; if (!b) return true; const pp = ctx.get?.('pluginPackages'); if (pp?.packageOf) { if (pp.packageOf(\"@deepseek-ai/dsh-tool-cordis\", b)) return false; if (pp.resolution) return true; } const cr = process.getBuiltinModule?.('node:module')?.createRequire; if (!cr) return true; const has = (r) => { for (const s of [\"@deepseek-ai/dsh-tool-cordis\", \"@deepseek-ai/dsh-tool-cordis\" + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; if (has(cr(b))) return false; for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } } catch {} } return true })()"
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+            disabled: !!js "(() => { const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; if (!b) return true; const pp = ctx.get?.('pluginPackages'); if (pp?.packageOf) { if (pp.packageOf(\"@deepseek-ai/dsh-tool-document\", b)) return false; if (pp.resolution) return true; } const cr = process.getBuiltinModule?.('node:module')?.createRequire; if (!cr) return true; const has = (r) => { for (const s of [\"@deepseek-ai/dsh-tool-document\", \"@deepseek-ai/dsh-tool-document\" + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; if (has(cr(b))) return false; for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } } catch {} } return true })()"
           - id: tool-office
             name: '@deepseek-ai/dsh-tool-office'
+            disabled: !!js "(() => { const b = ctx[Symbol.for('cordis.entry')]?.parent?.tree?.ctx?.baseUrl ?? ctx.baseUrl; if (!b) return true; const pp = ctx.get?.('pluginPackages'); if (pp?.packageOf) { if (pp.packageOf(\"@deepseek-ai/dsh-tool-office\", b)) return false; if (pp.resolution) return true; } const cr = process.getBuiltinModule?.('node:module')?.createRequire; if (!cr) return true; const has = (r) => { for (const s of [\"@deepseek-ai/dsh-tool-office\", \"@deepseek-ai/dsh-tool-office\" + '/package.json']) { try { r.resolve(s); return true } catch {} } return false }; if (has(cr(b))) return false; for (const h of ['@deepseek-ai/dsh-web-app/package.json', '@deepseek-ai/dsh/package.json']) { try { const hr = cr(cr(b).resolve(h)); if (has(hr)) return false; if (h === '@deepseek-ai/dsh/package.json') { try { if (has(cr(hr.resolve('@deepseek-ai/dsh-web-app/package.json')))) return false } catch {} } } catch {} } return true })()"
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"

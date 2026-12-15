@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { safeService } from './seam.js'
+import { onContextDispose, safeService } from './seam.js'
 import { loadSettings } from './settings.js'
 
 const REFUSAL_PREFIX_RE = new RegExp([
@@ -461,7 +461,7 @@ export function registerStreamHook(ctx: any): void {
     yield* llm.stream(buildRetryRequest(options, attempt + 1))
   })
 
-  ctx.on('dispose', () => {
+  onContextDispose(ctx, () => {
     if (typeof off === 'function') off()
   })
 }

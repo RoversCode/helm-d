@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { distDir, hostSessionEntry } from './artifacts.mjs'
+import { createRequire } from 'node:module'
+import { distDir, hostSessionEntry, createHostSession } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
 import { event } from './session-event-fixture.mjs'
 
@@ -74,8 +75,9 @@ await report.check('openUserTurn tracks committed and inbox-spliced inputs while
 
 const hostEntry = hostSessionEntry()
 if (hostEntry !== null) {
-  const host = await import(pathToFileURL(hostEntry).href)
-  const session = host.Session.create(host.SessionId('session-probe-seam'), [], undefined, 0)
+  const hostRequire = createRequire(hostEntry)
+  const { Context } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/cordis')).href)
+  const session = await createHostSession(hostEntry, new Context(), 'session-probe-seam')
   await report.check('real host Session exposes snapshotEvents() and sessionEvents() reads it', () => {
     assert.equal(typeof session.snapshotEvents, 'function')
     assert.equal(session.events, undefined)

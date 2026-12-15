@@ -44,10 +44,12 @@ pnpm test:checks
 
 ## 宿主运行时契约
 
+- 当前适配基线为 DeepSeek Harness **`0.3.0-rc.2`**（同步覆盖 `0.2.0-rc.1` – `0.2.3-alpha.4`、`0.3.0-alpha.1` – `0.3.0`）；仓库内 `preset.generated.patch.yml` 基于 `0.3.0-rc.2` 的 `standard.patch.yml`（`c218f397bd59`，使用 `dsh-tool-document`）生成。
+- Cordis 4 生命周期约束：插件静态 `inject` 使用数组（禁止 `{ optional: [...] }` 对象写法，Cordis 4 会把 `optional` 视作必需服务名导致插件永久 pending）；卸载清理统一通过 `onContextDispose(ctx, fn)`（优先 `ctx.effect(() => fn)`，Cordis 4 不触发 `ctx.on('dispose')`）。
 - 动态 prompt section 必须经 `literalSection()` 提供有限数值 `order`、`text` 与 `interpolate: false`；撤回时显式传空字符串，防止新版宿主保留旧指令。
 - 宿主双入口保持稳定：`.` → `dist/health.js`（宿主面 API 与健康检查），`./agent` → `dist/index.js`（Agent 工具与 Hooks），`./client` → `client.js`。
 - 所有模型或用户输入拼出的文件路径必须通过 `assertWithinRoot()`（symlink fail-closed）。
-- `packages/helmd/client.js` 仅使用 `scripts/checks/fixtures/dsh-ui-tokens.json` 登记的 `--dsw-*` token，且组件内所有 React Hooks 必须无条件声明于顶部。
+- `packages/helmd/client.js` 仅使用 `scripts/checks/fixtures/dsh-ui-tokens.json` 登记的 `--dsw-*` token（455 项，已同步 `0.3.0-rc.2` 新增 token），且组件内所有 React Hooks 必须无条件声明于顶部。
 
 ## 打包与发布
 

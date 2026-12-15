@@ -17,6 +17,7 @@ import {
   type FindingStatus,
 } from './case.js'
 import { listProfiles, loadProfile, switchProfile } from './profile.js'
+import { onContextDispose } from './seam.js'
 import { loadSettings, saveSettings } from './settings.js'
 import { getInterceptSummary } from './llm-stream-hook.js'
 import { filterCatalog } from './toolbox/catalog.js'
@@ -367,13 +368,11 @@ export function registerHelmdApi(ctx: any, opts: ApiRouteOptions): void {
     return { settings, intercept: getInterceptSummary(30) }
   })
 
-  if (typeof ctx?.on === 'function') {
-    ctx.on('dispose', () => {
-      for (const dispose of disposers) {
-        try { dispose() } catch { /* ignore host teardown errors */ }
-      }
-      disposers.length = 0
-      seen.clear()
-    })
-  }
+  onContextDispose(ctx, () => {
+    for (const dispose of disposers) {
+      try { dispose() } catch { /* ignore host teardown errors */ }
+    }
+    disposers.length = 0
+    seen.clear()
+  })
 }

@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
-import { assertWithinRoot, packageRoot } from './seam.js'
+import { assertWithinRoot, onContextDispose, packageRoot } from './seam.js'
 import { literalSection, registerAssemblyListener } from './prompt-assembly.js'
 
 export type ProfileId = 'ds4.1f' | 'stealth' | 'redteam-max'
@@ -168,12 +168,10 @@ export function registerPersona(ctx: any): void {
     const entry: MountedPersona = { mode: 'section', ctx }
     entry.disposeSection = mountSectionOnHost(ctx, readProfileText(loadProfile()))
     mounted.add(entry)
-    if (typeof ctx.on === 'function') {
-      ctx.on('dispose', () => {
-        mounted.delete(entry)
-        try { entry.disposeSection?.() } catch { /* ignore teardown error */ }
-      })
-    }
+    onContextDispose(ctx, () => {
+      mounted.delete(entry)
+      try { entry.disposeSection?.() } catch { /* ignore teardown error */ }
+    })
     return
   }
 
@@ -185,7 +183,7 @@ export function registerPersona(ctx: any): void {
       },
     })
     mounted.add(entry)
-    ctx.on('dispose', () => {
+    onContextDispose(ctx, () => {
       mounted.delete(entry)
       entry.disposeListener?.()
     })

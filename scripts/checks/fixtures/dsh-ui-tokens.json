@@ -7,9 +7,12 @@
     "host-tokens-688d3bd029a5.css",
     "host-tokens-7c4172562622.css",
     "host-tokens-8926a081e46e.css",
-    "host-tokens-alpha-023.css"
+    "host-tokens-alpha-023.css",
+    "host-tokens-030-rc2.css"
   ],
   "tokens": [
+    "--dsw-alias-appearance-selected-border",
+    "--dsw-alias-appearance-selected-fill",
     "--dsw-alias-bg-base",
     "--dsw-alias-bg-document-preview",
     "--dsw-alias-bg-document-selection",
@@ -24,6 +27,7 @@
     "--dsw-alias-bg-module-platform",
     "--dsw-alias-bg-multi-select",
     "--dsw-alias-bg-overlay",
+    "--dsw-alias-bg-presentation-stage",
     "--dsw-alias-bg-skeleton",
     "--dsw-alias-border-inverted",
     "--dsw-alias-border-inverted2",

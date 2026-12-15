@@ -102,8 +102,8 @@ All three live as plaintext Markdown in the repository; switching disposes and r
 
 | Item | Requirement |
 |---|---|
-| DSH | `0.2.0-rc.1` – `0.2.2-rc.5` and `0.2.3-alpha.1` / `.2` (covered by fixtures & prior cold-start records; real-model end-to-end tasks unverified per release) |
-| Node | `>= 22.19.0` |
+| DSH | `0.2.0-rc.1` – `0.2.2-rc.5`, `0.2.3-alpha.1` – `.4`, `0.3.0-alpha.1`, `0.3.0-rc.1` / **`0.3.0-rc.2`** (and `0.3.0`); bundled preset targets `0.3.0-rc.2` (`dsh-tool-document`), verified in an isolated `0.3.0-rc.2` install with cold start, HTTP APIs, all 8 tools, and 24/24 checks (live browser rendering and real-model sessions unverified) |
+| Node | Plugin `>= 22.19.0`; DSH `0.3.0-rc.2` declares `^24.22.3 \|\| >= 26.13.1` |
 | Platforms | macOS / Linux (`bash`), Windows (`pwsh`) |
 
 ```bash

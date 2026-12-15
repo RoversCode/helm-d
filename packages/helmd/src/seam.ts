@@ -117,3 +117,25 @@ export function safeService<T = any>(ctx: any, name: string): T | null {
   }
   return lookup(ctx) ?? (ctx.root && ctx.root !== ctx ? lookup(ctx.root) : null)
 }
+
+/**
+ * Register a teardown callback on either a real Cordis 4 context (`ctx.effect`)
+ * or a lightweight test double that only implements `ctx.on('dispose', cb)`.
+ */
+export function onContextDispose(ctx: unknown, cleanup: () => void): void {
+  let ran = false
+  const runOnce = (): void => {
+    if (ran) return
+    ran = true
+    cleanup()
+  }
+  const host = ctx as {
+    effect?: (fn: () => () => void) => unknown
+    on?: (event: string, cb: () => void) => unknown
+  } | null | undefined
+  if (typeof host?.effect === 'function') {
+    host.effect(() => runOnce)
+  } else if (typeof host?.on === 'function') {
+    host.on('dispose', runOnce)
+  }
+}

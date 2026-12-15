@@ -2,62 +2,125 @@
 // package plus helm-d's built output. One responsibility: locate and load them, or
 // report their absence so a check can skip instead of guessing.
 import { existsSync, realpathSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const repoRoot = join(import.meta.dirname, '..', '..')
 export const distDir = join(repoRoot, 'packages', 'helmd', 'dist')
 
-const SESSION_TAIL = ['@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'index.js']
+const SESSION_NESTED_TAIL = ['@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'index.js']
+const SESSION_HOISTED_TAIL = ['@deepseek-ai', 'dsh-session', 'lib', 'index.js']
+const DSH_PKG_TAIL = ['@deepseek-ai', 'dsh', 'package.json']
 
 /**
- * Candidate `<prefix>/node_modules` roots that may hold a global `@deepseek-ai/dsh`.
+ * Candidate `<prefix>/node_modules` roots that may hold an installed `@deepseek-ai/dsh`.
  *
- * A dsh install is not always the npm-global one: the official installer and
- * bundled/portable Node setups put it beside their own binary (e.g.
- * `D:\NodeJS\node_modules`). Probing APPDATA alone made every host-seam check
- * skip silently on such machines — the suite still printed `PASS`, so a broken
- * host integration looked green. Derive roots from wherever this process can
- * actually observe dsh; keep the explicit env override first.
+ * Supports explicit overrides (`DSH_INSTALL_DIR`, `DSH_NODE_MODULES`), global
+ * npm roots, and PATH-derived prefixes (including `<bin>/..` for Unix `bin/dsh`
+ * and `<prefix>/node_modules/.bin`).
  */
-function candidateNodeModules() {
-  const roots = [
-    process.env.DSH_NODE_MODULES,
-    process.env.APPDATA ? join(process.env.APPDATA, 'npm', 'node_modules') : undefined,
-    '/usr/local/lib/node_modules',
-    '/usr/lib/node_modules',
-  ]
+export function candidateNodeModules() {
+  const roots = []
+  const installDir = process.env.DSH_INSTALL_DIR?.trim()
+  if (installDir) {
+    const abs = resolve(installDir)
+    roots.push(join(abs, 'node_modules'), abs)
+  }
+  if (process.env.DSH_NODE_MODULES?.trim()) {
+    roots.push(resolve(process.env.DSH_NODE_MODULES.trim()))
+  }
+  if (process.env.APPDATA) roots.push(join(process.env.APPDATA, 'npm', 'node_modules'))
+  roots.push('/usr/local/lib/node_modules', '/usr/lib/node_modules')
 
-  // A PATH entry IS the install prefix: the official Windows bundle ships
-  // `D:\NodeJS\dsh` beside `D:\NodeJS\node_modules`, so probing `dirname`
-  // (which yields `D:\`) misses it — probe the entry itself. Unix layouts put
-  // the global tree one level down under `<prefix>/lib`, so cover both.
   const sep = process.platform === 'win32' ? ';' : ':'
   for (const raw of (process.env.PATH ?? '').split(sep)) {
-    const dir = raw.replace(/[\/]+$/, '')
+    const dir = raw.replace(/[\\/]+$/, '')
     if (dir === '') continue
-    roots.push(join(dir, 'node_modules'), join(dir, 'lib', 'node_modules'))
+    roots.push(
+      join(dir, 'node_modules'),
+      join(dir, 'lib', 'node_modules'),
+      join(dir, '..', 'lib', 'node_modules'),
+      join(dir, '..', 'node_modules'),
+      dirname(dir),
+    )
+    // Follow a `dsh` executable symlink on PATH back to its owning node_modules.
+    const binName = process.platform === 'win32' ? 'dsh.cmd' : 'dsh'
+    const binPath = join(dir, binName)
+    if (existsSync(binPath)) {
+      try {
+        const real = realpathSync(binPath)
+        for (const anc of ancestors(real)) {
+          if (existsSync(join(anc, ...DSH_PKG_TAIL))) roots.push(anc)
+        }
+      } catch { /* ignore broken symlink */ }
+    }
   }
 
   return roots.filter((root) => typeof root === 'string' && root !== '')
 }
 
-/** Installed host `dsh-session` entry, or null when this machine has no global dsh. */
+/** Installed host `dsh-session` entry, or null when no `@deepseek-ai/dsh` host is observable. */
 export function hostSessionEntry() {
   const seen = new Set()
   for (const root of candidateNodeModules()) {
     const key = root.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
-    const entry = join(root, ...SESSION_TAIL)
-    if (existsSync(entry)) {
-      // pnpm-style trees expose the package through a symlink; resolve it so the
-      // entry names a real file even when its directory does not. hostStandardEntry()
-      // walks ancestors rather than counting levels, so this is convenience only.
-      try { return realpathSync(entry) } catch { return entry }
+    const nested = join(root, ...SESSION_NESTED_TAIL)
+    if (existsSync(nested)) {
+      try { return realpathSync(nested) } catch { return nested }
+    }
+    // Hoisted npm layout (e.g. `npm install --prefix <dir> @deepseek-ai/dsh`):
+    // only accept a root that actually contains `@deepseek-ai/dsh`.
+    if (existsSync(join(root, ...DSH_PKG_TAIL))) {
+      const hoisted = join(root, ...SESSION_HOISTED_TAIL)
+      if (existsSync(hoisted)) {
+        try { return realpathSync(hoisted) } catch { return hoisted }
+      }
     }
   }
   return null
+}
+
+/**
+ * Construct a real host `SystemPrompt` instance compatible across both dsh 0.2.x
+ * (plain string `personaPrefix`/`personaSuffix`) and dsh 0.3.x (`Volatile<string>`
+ * fields materialized by `SystemPrompt.Config(...)`).
+ */
+export function createHostSystemPrompt(SystemPrompt, ctx, options = {}) {
+  const config = typeof SystemPrompt.Config === 'function'
+    ? SystemPrompt.Config(options)
+    : options
+  return new SystemPrompt(ctx, config)
+}
+
+/**
+ * Construct a real host detached `Session` compatible across both dsh <= 0.2.3-alpha.3
+ * (`dsh-session`'s `Session.create`) and dsh >= 0.2.3-alpha.4 / 0.3.x (split
+ * `dsh-session-store` + `dsh-session-data` `ArraySessionData` + `Session.fromData`).
+ */
+export async function createHostSession(entry, ctx, id) {
+  const sessionMod = await import(pathToFileURL(entry).href)
+  if (typeof sessionMod.Session?.create === 'function') {
+    const sid = typeof sessionMod.SessionId === 'function' ? sessionMod.SessionId(id) : id
+    return sessionMod.Session.create(sid, [], undefined, 0)
+  }
+  const hostRequire = createRequire(entry)
+  const storeMod = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session-store')).href)
+  const dataMod = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session-data')).href)
+  const sid = typeof sessionMod.SessionId === 'function' ? sessionMod.SessionId(id) : id
+  class MemorySessionData extends dataMod.SessionDataService {
+    createData(header, opts) {
+      return new dataMod.ArraySessionData(
+        sessionMod.checkSessionLog(header.id, header, opts?.seed ?? [], undefined, 'snapshot'),
+        this,
+      )
+    }
+  }
+  const service = ctx.get?.('sessionData') ?? new MemorySessionData(ctx)
+  const data = await service.create(sid)
+  return storeMod.Session.fromData(data, { mode: 'create' })
 }
 
 /** Host `standard` preset tails, newest host generation first. */

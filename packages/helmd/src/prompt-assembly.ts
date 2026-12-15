@@ -3,6 +3,7 @@
 // deduplicated harness-boilerplate stripping, and clean dispose teardown.
 
 import type { Context } from '@deepseek-ai/cordis'
+import { onContextDispose } from './seam.js'
 import type { AgentLike } from './session-log.js'
 
 export interface AssembleContextLike {
@@ -113,7 +114,7 @@ function ensureAssemblySanitizer(ctx: Context): void {
     const assembled = await next()
     return assembled ? sanitizeAssembly(assembled) : assembled
   })
-  host.on('dispose', () => {
+  onContextDispose(host, () => {
     SANITIZE_INSTALLED.delete(key)
     if (typeof off === 'function') off()
   })
@@ -144,7 +145,7 @@ export function registerAssemblyListener(
   const dispose = (): void => {
     if (typeof off === 'function') off()
   }
-  host.on('dispose', dispose)
+  onContextDispose(host, dispose)
   return dispose
 }
 

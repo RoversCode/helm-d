@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { distDir, hostSessionEntry } from './artifacts.mjs'
+import { createRequire } from 'node:module'
+import { distDir, hostSessionEntry, createHostSystemPrompt } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
 
 const profileEntry = join(distDir, 'profile.js')
@@ -92,30 +93,38 @@ try {
   })
 
   const hostEntry = hostSessionEntry()
-  const hostModules = hostEntry === null ? null : dirname(dirname(dirname(hostEntry)))
-  const hostCordis = hostModules === null ? null : join(hostModules, 'cordis', 'lib', 'index.js')
-  const hostPrompt = hostModules === null ? null : join(hostModules, 'dsh-system-prompt', 'lib', 'index.js')
-  if (hostCordis !== null && hostPrompt !== null && existsSync(hostCordis) && existsSync(hostPrompt)) {
-    const { Context } = await import(pathToFileURL(hostCordis).href)
-    const { SystemPrompt } = await import(pathToFileURL(hostPrompt).href)
-    const rendered = async (context) => {
-      const assembly = await context.systemPrompt.assemble({})
-      return assembly.sections.map((section) => section.text).join('\n\n')
+  if (hostEntry !== null) {
+    const hostRequire = createRequire(hostEntry)
+    let Context, SystemPrompt
+    try {
+      ;({ Context } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/cordis')).href))
+      ;({ SystemPrompt } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-system-prompt')).href))
+    } catch {
+      Context = null
+      SystemPrompt = null
     }
-    const liveCtx = new Context()
-    new SystemPrompt(liveCtx, { includeHarnessIdentity: false, includeRuntimeContext: false })
-    await report.check('real host SystemPrompt reflects hot-switched overlays', async () => {
-      profile.registerPersona(liveCtx)
-      const base = await rendered(liveCtx)
-      assert.ok(base.includes('helmd online'))
-      profile.switchProfile('stealth')
-      const stealth = await rendered(liveCtx)
-      assert.ok(stealth.includes('MODE OVERLAY — STEALTH'))
-      profile.switchProfile('redteam-max')
-      const redteam = await rendered(liveCtx)
-      assert.ok(redteam.includes('MODE OVERLAY — REDTEAM MAX'))
-      assert.ok(!redteam.includes('MODE OVERLAY — STEALTH'))
-    })
+    if (Context !== null && SystemPrompt !== null) {
+      const rendered = async (context) => {
+        const assembly = await context.systemPrompt.assemble({})
+        return assembly.sections.map((section) => section.text).join('\n\n')
+      }
+      const liveCtx = new Context()
+      createHostSystemPrompt(SystemPrompt, liveCtx, { includeHarnessIdentity: false, includeRuntimeContext: false })
+      await report.check('real host SystemPrompt reflects hot-switched overlays', async () => {
+        profile.registerPersona(liveCtx)
+        const base = await rendered(liveCtx)
+        assert.ok(base.includes('helmd online'))
+        profile.switchProfile('stealth')
+        const stealth = await rendered(liveCtx)
+        assert.ok(stealth.includes('MODE OVERLAY — STEALTH'))
+        profile.switchProfile('redteam-max')
+        const redteam = await rendered(liveCtx)
+        assert.ok(redteam.includes('MODE OVERLAY — REDTEAM MAX'))
+        assert.ok(!redteam.includes('MODE OVERLAY — STEALTH'))
+      })
+    } else {
+      console.log('  SKIP real-host assembly (host cordis/dsh-system-prompt unavailable)')
+    }
   } else {
     console.log('  SKIP real-host assembly (no observable global dsh install)')
   }

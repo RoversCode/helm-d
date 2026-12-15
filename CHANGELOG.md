@@ -9,7 +9,14 @@
 > - `v0.1.4` 从未创建（tag / release / 本日志均无），版本线从 0.1.3 直接到 0.1.5。
 > - 2026-11-02 仓库公开历史被压平为单个"初始提交（历史归档）"提交，0.5.2 及更早的 tag 均指向该提交；这些版本的条目日期取自原私有历史，**不可再经 git 核验**，以 GitHub Releases 页面的 `published_at` 为准。
 
-## [Unreleased]（架构瘦身 · P0/P1 修复 · 体验重构）
+## [Unreleased]（架构瘦身 · DSH 0.3.0-rc.2 适配 · P0/P1 修复 · 体验重构）
+
+### 新版 DSH 兼容（0.3.0-rc.2）
+
+- **支持 DeepSeek Harness 最新版 `0.3.0-rc.2`（并覆盖 `0.2.3-alpha.3/.4`、`0.3.0-alpha.1`、`0.3.0-rc.1/.2` 与 `0.3.0`）**：更新 `packages/helmd/package.json` 的 `peerDependencies` / `devDependencies`（`dsh-settings` / `dsh-tools` 放宽至 `<0.3.1-0`，`cordis` 覆盖 `^4.2.0`，`schemastery` 覆盖 `^3.20.0`），基于 `0.3.0-rc.2` 的 `standard.patch.yml`（`c218f397bd59`，`dsh-tool-office` → `dsh-tool-document`）重新生成 `preset.generated.patch.yml`，同步 `dsh-host-manifest.json`、455 项 UI token 与真实宿主测试夹具（兼容 `SystemPrompt` `Volatile<string>` 与拆分后的 `dsh-session-store` / `dsh-session-data`）。
+- **修复 Cordis 4 两个真实宿主阻断 Bug**：
+  - `src/health.ts` 移除对象形态 `inject = { optional: ['webServer'] }`（Cordis 4 会将其视作必需服务 `optional` 导致 `helmd-health` 永久 pending、`/api/helmd/*` 全线 404），改为 `inject = []` + `ctx.inject(['webServer'], mount)`；增强 `locateHostStandard()` 对 hoisted 安装布局及 `DSH_INSTALL_DIR` 的自动识别。
+  - 新增 `onContextDispose(ctx, fn)`（经 `ctx.effect` 注册清理），修复 Cordis 4 下 `ctx.on('dispose')` 不触发导致卸载/热重载泄漏 HTTP 路由与动态 prompt section 的问题。
 
 ### 重构与精简
 

@@ -3,10 +3,10 @@
 // (fixtures/dsh-ui-tokens.json, plus installed host CSS when present).
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { repoRoot } from './artifacts.mjs'
+import { hostSessionEntry, repoRoot } from './artifacts.mjs'
 import { createReporter } from './reporter.mjs'
 
 const report = createReporter('ui-tokens')
@@ -16,17 +16,29 @@ const client = readFileSync(clientPath, 'utf8')
 const used = [...new Set([...client.matchAll(/var\((--dsw-[a-z0-9-]+)/g)].map((match) => match[1]))]
 const definedOf = (css) => new Set([...css.matchAll(/(--dsw-[a-z0-9-]+)\s*:/g)].map((match) => match[1]))
 
-const candidates = [
-  join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'assets'),
-  join('/usr/local/lib/node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'assets'),
-]
-const themeClient = join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-client-ui-theme', 'lib', 'client.js')
-const assets = candidates.find((dir) => existsSync(dir))
-const cssFiles = assets === undefined ? [] : readdirSync(assets).filter((name) => name.endsWith('.css'))
-const installedCss = [
-  ...cssFiles.map((name) => readFileSync(join(assets, name), 'utf8')),
-  ...(existsSync(themeClient) ? [readFileSync(themeClient, 'utf8')] : []),
-].join('\n')
+function resolveInstalledHostCss() {
+  const entry = hostSessionEntry()
+  if (entry === null) return ''
+  const hostRequire = createRequire(entry)
+  const sources = []
+  try {
+    const fePkg = hostRequire.resolve('@deepseek-ai/dsh-web-frontend/package.json')
+    const assets = join(dirname(fePkg), 'dist', 'assets')
+    if (existsSync(assets)) {
+      for (const name of readdirSync(assets).filter((n) => n.endsWith('.css')).sort()) {
+        sources.push(readFileSync(join(assets, name), 'utf8'))
+      }
+    }
+  } catch { /* frontend absent */ }
+  try {
+    const themePkg = hostRequire.resolve('@deepseek-ai/dsh-client-ui-theme/package.json')
+    const themeClient = join(dirname(themePkg), 'lib', 'client.js')
+    if (existsSync(themeClient)) sources.push(readFileSync(themeClient, 'utf8'))
+  } catch { /* theme absent */ }
+  return sources.join('\n')
+}
+
+const installedCss = resolveInstalledHostCss()
 
 if (installedCss !== '') {
   await report.check('every --dsw token used by client.js is defined by the installed host CSS', () => {

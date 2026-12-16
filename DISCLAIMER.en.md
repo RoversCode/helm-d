@@ -179,8 +179,9 @@ Nothing here excludes mandatory law in your jurisdiction. Apart from the mandato
 | Matter | Channel |
 |---|---|
 | Security issues / vulnerability reports | see [SECURITY.md](SECURITY.md) |
-| Infringement or content concerns | [GitHub Issue](https://github.com/ADWMC/helm-d/issues) |
-| Project home | <https://github.com/ADWMC/helm-d> |
+| Infringement or content concerns | [GitHub Issue](https://github.com/RoversCode/helm-d/issues) |
+| Project home (maintained fork) | <https://github.com/RoversCode/helm-d> |
+| Upstream project | <https://github.com/ADWMC/helm-d> |
 
 ## 18. Regional restriction (mainland China)
 

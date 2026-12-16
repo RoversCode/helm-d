@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (must match v<packages/helmd/package.json#version>, e.g. v0.8.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, verify, and publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Validate release tag and version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          node - <<'EOF'
+          const { execFileSync } = require('node:child_process')
+          const fs = require('node:fs')
+          const pkg = JSON.parse(fs.readFileSync('packages/helmd/package.json', 'utf8'))
+          const ver = String(pkg.version || '').trim()
+          if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(ver)) {
+            throw new Error(`Invalid SemVer in packages/helmd/package.json: "${ver}"`)
+          }
+          const expectedTag = `v${ver}`
+          const tag = process.env.EVENT_NAME === 'workflow_dispatch'
+            ? (process.env.INPUT_TAG || expectedTag).trim()
+            : String(process.env.REF_NAME || '').trim()
+          if (tag !== expectedTag) {
+            throw new Error(`Tag "${tag}" does not match packages/helmd/package.json version "${ver}" (expected "${expectedTag}")`)
+          }
+          let tagExists = 'false'
+          if (process.env.EVENT_NAME === 'push') {
+            tagExists = 'true'
+          } else {
+            const out = execFileSync(
+              'git',
+              ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`],
+              { encoding: 'utf8' },
+            ).trim()
+            if (out) {
+              tagExists = 'true'
+              const rows = out.split(/\r?\n/).map((line) => line.split(/\t/))
+              const peeled = rows.find(([, ref]) => ref === `refs/tags/${tag}^{}`)
+              const direct = rows.find(([, ref]) => ref === `refs/tags/${tag}`)
+              const remoteSha = (peeled ?? direct)?.[0] ?? ''
+              const headSha = String(process.env.TARGET_SHA || '').trim()
+              if (remoteSha !== headSha) {
+                throw new Error(
+                  `Remote tag "${tag}" already points to ${remoteSha}, which does not match checked-out commit ${headSha}. Re-run on tag "${tag}" or bump packages/helmd/package.json version.`,
+                )
+              }
+            }
+          }
+          const isPrerelease = ver.includes('-') ? 'true' : 'false'
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${ver}\ntag=${tag}\nprerelease=${isPrerelease}\ntag_exists=${tagExists}\n`,
+          )
+          EOF
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, typecheck, checks, and offline eval
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test:checks
+          node scripts/test-gen-preset.mjs
+          pnpm run eval
+
+      - name: Pack and verify tarballs
+        run: |
+          node scripts/pack.mjs
+          node scripts/verify-pack.mjs --tarball dist-tgz/helm-d.tgz
+
+      - name: Generate SHA256SUMS and release notes
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          node - <<'EOF'
+          const crypto = require('node:crypto')
+          const fs = require('node:fs')
+          const path = require('node:path')
+
+          const ver = process.env.VERSION
+          const tag = process.env.TAG
+          const repo = process.env.REPO
+          const assets = [
+            `adwmc-helm-d-${ver}.tgz`,
+            'helm-d.tgz',
+            'helmd.tgz',
+          ]
+          const sums = assets.map((name) => {
+            const buf = fs.readFileSync(path.join('dist-tgz', name))
+            const hash = crypto.createHash('sha256').update(buf).digest('hex')
+            return `${hash}  ${name}`
+          })
+          fs.writeFileSync(path.join('dist-tgz', 'SHA256SUMS.txt'), sums.join('\n') + '\n', 'utf8')
+
+          const lines = fs.readFileSync('CHANGELOG.md', 'utf8').replace(/\r\n/g, '\n').split('\n')
+          const startIdx = lines.findIndex((line) => line.startsWith(`## [${ver}]`))
+          let body = `Release ${tag}.`
+          if (startIdx >= 0) {
+            let endIdx = lines.length
+            for (let i = startIdx + 1; i < lines.length; i++) {
+              if (/^## \[/.test(lines[i])) { endIdx = i; break }
+            }
+            const extracted = lines.slice(startIdx + 1, endIdx).join('\n').trim()
+            if (extracted) body = extracted
+          }
+
+          const notes = [
+            `# helm-d ${tag}`,
+            '',
+            body,
+            '',
+            '## 安装 / 更新',
+            '',
+            '```bash',
+            '# Desktop 版（如使用 DeepSeek Harness Desktop）',
+            `dsh plugin --profile desktop remove @adwmc/helm-d || true`,
+            `dsh plugin --profile desktop add https://github.com/${repo}/releases/download/${tag}/helm-d.tgz`,
+            '',
+            '# Web CLI 版',
+            `dsh plugin --profile web remove @adwmc/helm-d || true`,
+            `dsh plugin --profile web add https://github.com/${repo}/releases/download/${tag}/helm-d.tgz`,
+            '```',
+            '',
+            '## SHA-256 校验',
+            '',
+            '```text',
+            ...sums,
+            '```',
+            '',
+            `> 基于上游 [ADWMC/helm-d](https://github.com/ADWMC/helm-d)（v0.7.2）二次开发维护，遵循 AGPL-3.0-or-later。`,
+          ].join('\n') + '\n'
+          fs.writeFileSync('/tmp/release-notes.md', notes, 'utf8')
+          EOF
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          TAG_EXISTS: ${{ steps.meta.outputs.tag_exists }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          args=(
+            release create "$TAG"
+            "dist-tgz/adwmc-helm-d-${VERSION}.tgz"
+            "dist-tgz/helm-d.tgz"
+            "dist-tgz/helmd.tgz"
+            "dist-tgz/SHA256SUMS.txt"
+            --title "helm-d ${TAG}"
+            --notes-file /tmp/release-notes.md
+          )
+          if [ "$TAG_EXISTS" = "true" ]; then
+            args+=(--verify-tag)
+          else
+            args+=(--target "$TARGET_SHA")
+          fi
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"

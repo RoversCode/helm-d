@@ -17,7 +17,7 @@ helm-d 是**运行在用户权限下的 DSH 宿主插件**，不是沙箱：
 - **本地文件读写**：读写工作区 `helmd-cases/`（样本副本、完整证据与结论）、`$DSH_HOME/storages/helmd/`（`settings.json`、`profile.json`、`custom-instructions.md`、`intercept.jsonl`）。所有来自模型或外部参数的路径均须经过 `assertWithinRoot()`（symlink fail-closed）。
 - **本机探测**：`toolbox` 仅扫描本机 `PATH` 检查外部 CLI 是否存在，**不自动下载或执行第三方安装包**；具体安装与执行均由操作者经宿主 shell 完成。
 - **提示词与流式钩子**：插件向会话注入明文 `helm-d:persona` 与 `[helm-d case]` section，剥离宿主内置 `harness:identity` / `sandbox` / `approval` 上下文，并在 `settings.intercept.enabled` 开启时拦截 `llm/stream` 对明显拒答执行最多 2 次重试。请在部署前结合自身审计需求评估。
-- **出站网络**：仅在用户主动触发或定时缓存过期时，由 `src/update-check.ts` 经 `src/http.ts`（支持 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 与跨源重定向剥离凭据）访问 GitHub Releases API 与 npm registry 查询最新版本。插件**不发起 GitHub OAuth**，**不上传任何样本、证据或会话内容**。
+- **出站网络**：仅在用户主动触发或定时缓存过期时，由 `src/update-check.ts` 经 `src/http.ts`（支持 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 与跨源重定向剥离凭据）访问 `RoversCode/helm-d` 的 GitHub Releases API 查询最新版本。插件**不发起 GitHub OAuth**，**不上传任何样本、证据或会话内容**。
 - **分发形态**：发布包以明文构建与分发（无加密 `.dat`、无运行时 `.real/` 自解压），tarball 内所有文件均可直接审计。
 
 ## 4. 本地敏感数据

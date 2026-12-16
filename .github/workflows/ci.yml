@@ -49,5 +49,11 @@ jobs:
       - name: Checks
         run: pnpm test:checks
 
+      - name: Preset check
+        run: node scripts/test-gen-preset.mjs
+
+      - name: Offline eval
+        run: pnpm run eval
+
       - name: Verify package
         run: node scripts/verify-pack.mjs

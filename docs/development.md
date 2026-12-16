@@ -1,6 +1,6 @@
 # 开发与发布指南（helm-d）
 
-> 面向在 `ADWMC/helm-d` 仓库内开发、测试与打发布包的贡献者和维护者。
+> 面向在 `RoversCode/helm-d`（基于上游 [ADWMC/helm-d](https://github.com/ADWMC/helm-d) `v0.7.2` 二次开发）仓库内开发、测试与打发布包的贡献者和维护者。
 > 贡献规范见 [CONTRIBUTING.md](../CONTRIBUTING.md)；安全边界见 [SECURITY.md](../SECURITY.md)。
 
 ## 环境
@@ -67,11 +67,15 @@ pnpm run pack
 node scripts/verify-pack.mjs --tarball dist-tgz/helm-d.tgz
 ```
 
+### 自动发布（GitHub Actions）
+
+仓库已配置 `.github/workflows/release.yml`：当推送与 `packages/helmd/package.json#version` 一致的 SemVer tag（如 `git tag v0.8.0 && git push origin v0.8.0`）或在 Actions 页面手动触发时，会自动执行全量验证、明文打包，并创建 GitHub Release 上传 3 个 `.tgz` 与 `SHA256SUMS.txt`（已存在同名 tag 的 Release 不会被静默覆盖）。
+
 ### 发布门禁
 
 1. `git status` 干净，不含 `dist-tgz/`、`helmd-cases/`、`cookie.txt`、`*.dat`、`probe/`。
-2. `pnpm build && pnpm typecheck && pnpm test:checks && node scripts/test-gen-preset.mjs` 通过（无 `dsh` 宿主时，宿主依赖项记为 `SKIP`，不记为 `PASS`）。
-3. `pnpm run pack && node scripts/verify-pack.mjs --tarball dist-tgz/helm-d.tgz` 通过（校验必选文件齐全、无 `.dat` / `.map` / `.real/`）。
+2. `pnpm build && pnpm typecheck && pnpm test:checks && node scripts/test-gen-preset.mjs && pnpm run eval` 通过（无 `dsh` 宿主时，宿主依赖项记为 `SKIP`，不记为 `PASS`）。
+3. `pnpm run pack && node scripts/verify-pack.mjs --tarball dist-tgz/helm-d.tgz` 通过（校验必选文件齐全、无 `.dat` / `.map` / `.real/` / `eval/`）。
 4. 版本号为合法 SemVer，tag 严格等于 `v<version>`；同步 `CHANGELOG.md` 与 README / README.en 版本化下载 URL（禁止使用 `releases/latest/download/*`）。
-5. 上传 3 个 tgz 资产（`adwmc-helm-d-<version>.tgz`、`helm-d.tgz`、`helmd.tgz`）；发布后不覆盖同名已上传 asset。
-6. 如本机装有 `dsh`，在隔离 `DSH_HOME` 中安装 tarball 冷启动验证。
+5. 推送 `main` 与 `v<version>` tag 触发 `.github/workflows/release.yml` 自动上传 3 个 tgz 资产与 `SHA256SUMS.txt`；发布后不覆盖同名已上传 asset。
+6. 如本机装有 `dsh`（或 DeepSeek Harness Desktop），安装对应 tarball 核验健康检查与冷启动。

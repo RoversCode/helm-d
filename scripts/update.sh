@@ -22,7 +22,7 @@ for arg in "$@"; do
   esac
 done
 
-REPO="ADWMC/helm-d"
+REPO="RoversCode/helm-d"
 DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
 PKG="$DSH_HOME/profiles/$PROFILE/node_modules/@adwmc/helm-d/package.json"
 

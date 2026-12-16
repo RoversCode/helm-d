@@ -8,16 +8,16 @@ body:
       value: |
         感谢反馈。提交前请先自查：
 
-        1. 安装类问题先看 [安装故障排查](https://github.com/ADWMC/helm-d/blob/main/docs/install-troubleshooting.md)；
+        1. 安装类问题先看 [安装故障排查](https://github.com/RoversCode/helm-d/blob/main/docs/install-troubleshooting.md)；
         2. 日志、路径、样本名、主机名请**脱敏**后再贴；
-        3. 本项目仅限自有资产或已授权范围，使用边界见 [DISCLAIMER](https://github.com/ADWMC/helm-d/blob/main/DISCLAIMER.md)。
+        3. 本项目仅限自有资产或已授权范围，使用边界见 [DISCLAIMER](https://github.com/RoversCode/helm-d/blob/main/DISCLAIMER.md)。
 
   - type: input
     id: plugin-version
     attributes:
       label: 插件版本
       description: README 徽章或 packages/helmd/package.json 的 version
-      placeholder: 0.5.3
+      placeholder: 0.8.0
     validations:
       required: true
 
@@ -26,7 +26,7 @@ body:
     attributes:
       label: dsh 版本
       description: dsh --version 的输出
-      placeholder: 0.2.1-rc.2
+      placeholder: 0.3.0-rc.2
     validations:
       required: true
 
@@ -100,10 +100,10 @@ body:
       multiple: true
       options:
         - 安装 / 预设 / 档位
-        - 工具调用（34 个工具）
+        - 工具调用（8 个核心工具）
         - Case 与证据链
-        - 工作台 / API
-        - Team 协作
+        - 工作台 / API / 自定义指令
+        - 知识检索与流式重试
         - 文档 / 参考
         - 其它
     validations:

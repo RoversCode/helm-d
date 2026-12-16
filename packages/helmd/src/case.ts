@@ -986,7 +986,7 @@ export async function renderCaseSarif(caseDir: string): Promise<Record<string, u
         tool: {
           driver: {
             name: 'helm-d',
-            informationUri: 'https://github.com/ADWMC/helm-d',
+            informationUri: 'https://github.com/RoversCode/helm-d',
             rules: visible.map((f) => ({ id: f.id, name: f.title })),
           },
         },

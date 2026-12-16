@@ -1,7 +1,8 @@
 # 更新日志（Changelog）
 
 所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
-完整发布注记与资产见 [GitHub Releases](https://github.com/ADWMC/helm-d/releases)。
+完整发布注记与资产见 [GitHub Releases](https://github.com/RoversCode/helm-d/releases)。
+本仓库自上游 [ADWMC/helm-d](https://github.com/ADWMC/helm-d) `v0.7.2` Fork 后独立维护与二次开发（`v0.7.2` 及更早历史条目归属上游原仓库）。
 
 > **版本编号说明**（2026-11-06 补记）：
 > - 版本号唯一事实源是 `packages/helmd/package.json`，tag 必须等于 `v<合法 SemVer>`。
@@ -9,7 +10,9 @@
 > - `v0.1.4` 从未创建（tag / release / 本日志均无），版本线从 0.1.3 直接到 0.1.5。
 > - 2026-11-02 仓库公开历史被压平为单个"初始提交（历史归档）"提交，0.5.2 及更早的 tag 均指向该提交；这些版本的条目日期取自原私有历史，**不可再经 git 核验**，以 GitHub Releases 页面的 `published_at` 为准。
 
-## [Unreleased]（架构瘦身 · DSH 0.3.0-rc.2 适配 · 指令遵循与实战效果强化 · P0/P1 修复）
+## [0.8.0] — 2026-12-16（Fork 独立维护首版 · 架构精简 · DSH 0.3.0-rc.2 适配 · 指令遵循强化）
+
+> 本版本为基于上游 [ADWMC/helm-d](https://github.com/ADWMC/helm-d) `v0.7.2` 二次开发的首个独立维护版本；保留包名 `@adwmc/helm-d` 与 AGPL-3.0-or-later 许可，新增 GitHub Actions 自动打包发版工作流，并将更新源与文档切换至 `RoversCode/helm-d`。
 
 ### 指令遵循与实战效果强化
 

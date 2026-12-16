@@ -7,21 +7,22 @@
 
 # helm-d
 
-**DeepSeek Harness 的安全分析工作流插件。**
+**DeepSeek Harness 的安全分析工作流插件（基于 [ADWMC/helm-d](https://github.com/ADWMC/helm-d) 二次开发维护）。**
 
-8 个零摩擦核心工具 · 52 篇精选实战手册 · 可恢复 Case 与完整证据链 · 三档 persona 热切换
+8 个零摩擦核心工具 · 52 篇精选实战手册 · 可恢复 Case 与完整证据链 · 双锚点三档 persona + 自定义附加指令
 
-[![Release](https://img.shields.io/github/v/release/ADWMC/helm-d?style=flat-square&label=release)](https://github.com/ADWMC/helm-d/releases)
-[![Stars](https://img.shields.io/github/stars/ADWMC/helm-d?style=flat-square&logo=github&label=stars)](https://github.com/ADWMC/helm-d/stargazers)
-[![CI](https://github.com/ADWMC/helm-d/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ADWMC/helm-d/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/RoversCode/helm-d?style=flat-square&label=release)](https://github.com/RoversCode/helm-d/releases)
+[![Stars](https://img.shields.io/github/stars/RoversCode/helm-d?style=flat-square&logo=github&label=stars)](https://github.com/RoversCode/helm-d/stargazers)
+[![CI](https://img.shields.io/github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/RoversCode/helm-d/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-%40helm__xD-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/helm_xD)
 
 [安装](#安装) · [快速上手](#快速上手) · [工作台](#工作台) · [工具](#工具) · [文档](#文档) · [English](README.en.md)
 
 </div>
 
-> **仅用于自有资产或已获授权的安全评估。** 完整法律条款见 [DISCLAIMER.md](DISCLAIMER.md)。
+> **上游声明**：本仓库基于 [ADWMC/helm-d](https://github.com/ADWMC/helm-d)（`v0.7.2`）Fork 并进行深度精简重构与持续二次开发，完整保留上游 [AGPL-3.0-or-later](LICENSE) 开源许可与原作者版权声明。
+>
+> **授权边界**：**仅用于自有资产或已获授权的安全评估。** 完整法律条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 ## 它是什么
 
@@ -34,11 +35,15 @@ helm-d 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) �
 
 ## 安装
 
-**前提**：Node >= 22.19，已安装 [`dsh`](https://github.com/deepseek-ai/deepseek-harness) CLI。
+**前提**：Node >= 22.19，已安装 [`dsh`](https://github.com/deepseek-ai/deepseek-harness)（CLI 或 DeepSeek Harness Desktop）。
 
 ```bash
-dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v0.7.2/helm-d.tgz
+# Web CLI 版
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 dsh web
+
+# DeepSeek Harness Desktop 版（装完重启桌面客户端）
+dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 ```
 
 > 安装与更新请始终使用带 `vX.Y.Z` 的版本化 URL。`releases/latest/download/*` 是滚动地址，发版后会导致 pnpm lockfile sha512 失配（`ERR_PNPM_TARBALL_INTEGRITY`）。排障见 [安装故障排查](docs/install-troubleshooting.md)。
@@ -79,7 +84,7 @@ search_references(query) / read_reference(path)
 | **stealth** | 轻量 / 只读优先 / 单目标收敛 | `packages/helmd/presets/profiles/stealth.md` |
 | **redteam-max** | 全链路验证 / 成套交付 | `packages/helmd/presets/profiles/redteam-max.md` |
 
-三档均为仓库内明文 Markdown，切换时原地 dispose 旧 section 并重注册，无需重启宿主。
+三档均为仓库内明文 Markdown，切换时原地 dispose 旧 section 并重注册（前置 `helm-d:persona` + 尾部 `helm-d:anchor`），无需重启宿主。
 
 </details>
 
@@ -102,14 +107,14 @@ search_references(query) / read_reference(path)
 
 | 项 | 要求 |
 |---|---|
-| DSH | 兼容 `0.2.0-rc.1` – `0.2.2-rc.5`、`0.2.3-alpha.1` – `.4`、`0.3.0-alpha.1`、`0.3.0-rc.1` / **`0.3.0-rc.2`**（及 `0.3.0`）；内置 preset 基线为 `0.3.0-rc.2`（`dsh-tool-document`），已在隔离环境实测 `0.3.0-rc.2` 安装、冷启动、HTTP API、8 工具执行与 24/24 检查（真实浏览器渲染与真实模型会话未验证） |
+| DSH | 兼容 `0.2.0-rc.1` – `0.2.2-rc.5`、`0.2.3-alpha.1` – `.4`、`0.3.0-alpha.1`、`0.3.0-rc.1` / **`0.3.0-rc.2`**（及 `0.3.0`）；内置 preset 基线为 `0.3.0-rc.2`（`dsh-tool-document`）并带跨版本工具自动守卫，已在隔离环境实测 `0.3.0-rc.2` 安装、冷启动、HTTP API、8 工具执行与 24/24 检查（真实浏览器渲染与真实模型会话未验证） |
 | Node | 插件 `>= 22.19.0`；DSH `0.3.0-rc.2` 声明 `^24.22.3 \|\| >= 26.13.1` |
 | 平台 | macOS / Linux（`bash`）、Windows（`pwsh`） |
 
 ```bash
-# 更新：先卸载旧版，再安装目标版本（请替换为目标 Release tag）
+# 更新：先卸载旧版，再安装目标版本（请替换为目标 Release tag；Desktop 版将 web 改为 desktop）
 dsh plugin --profile web remove @adwmc/helm-d
-dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v0.7.2/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 
 # 卸载
 dsh plugin --profile web remove @adwmc/helm-d
@@ -122,37 +127,15 @@ dsh plugin --profile web remove @adwmc/helm-d
 - [贡献指南](CONTRIBUTING.md)
 - [安全策略与信任边界](SECURITY.md)
 - [更新日志](CHANGELOG.md)
-- [实战案例：BoosterX .NET 许可绕过](docs/case-studies/boosterx-dotnet-license-bypass.md)
+- [实战案例（上游归档）：BoosterX .NET 许可绕过](docs/case-studies/boosterx-dotnet-license-bypass.md)
 
-## 社区与赞助
+## 上游渊源与致谢
 
-- 问题反馈：[GitHub Issues](https://github.com/ADWMC/helm-d/issues)
-- 社区收录：[dshfind](https://dshfind.com/zh/plugins/ADWMC/helm-d) · [DeepSeek Harness Plugin](https://deepseek-harness-plugin.com/plugins/helm-d/) · [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/ADWMC/helm-d--packages-helmd/)
-
-<details>
-<summary>赞助商与致谢（展开）</summary>
-<br/>
-
-<table>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://github.com/3641397194-wq/gpt6-Astra"><img src="https://github.com/3641397194-wq.png?size=200" alt="toki · 冷咖啡" width="150"></a></td>
-<td><strong>感谢 toki 赞助本项目</strong> · <a href="https://github.com/3641397194-wq/gpt6-Astra">冷咖啡 · 破甲工作台</a> · <a href="https://coldcoffeeai.com/">中转站</a></td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://huablog.org/register?aff=ATEp"><img src="https://cloudflareimg.cdn.sn/i/6a255150f1770_1780830544.jpeg" alt="Hua · Vector" width="150"></a></td>
-<td><strong>感谢 Hua 赞助本项目</strong> · <a href="https://huablog.org/register?aff=ATEp">Vector</a></td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://tg.starontop.best/"><img src="https://tg.starontop.best/assets/common/images/default.jpg" alt="圈点钱 · TG 账号" width="150"></a></td>
-<td><strong>友情链接</strong> · <a href="https://tg.starontop.best/">圈点钱 · TG 账号购买</a></td>
-</tr>
-</table>
-
-致谢：[ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge)。
-
-</details>
+- **上游项目**：[ADWMC/helm-d](https://github.com/ADWMC/helm-d)（本仓库自上游 `v0.7.2` Fork 后独立开展精简重构、DSH `0.3.0-rc.2` 适配与指令遵循强化，保持包名 `@adwmc/helm-d` 以无缝兼容既有 DSH profile）。
+- **延伸致谢**：[ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge)。
+- 问题反馈：[GitHub Issues](https://github.com/RoversCode/helm-d/issues)
 
 ## License & 免责声明
 
-- 许可证：[AGPL-3.0-or-later](LICENSE)，Copyright (C) 2026 ADWMC。发布包以明文构建与分发，全部源码均位于本仓库 `packages/helmd/`。
-- 免责声明：仅限自有或已获书面授权的安全测试；按“原样”提供、无任何担保，与 DeepSeek / DeepSeek Harness 无官方隶属关系。完整 17 节法律条款见 **[DISCLAIMER.md](DISCLAIMER.md)**。
+- 许可证：[AGPL-3.0-or-later](LICENSE)，原项目 Copyright (C) 2026 ADWMC，二次开发维护 Copyright (C) 2026 RoversCode。发布包通过 GitHub Actions 从本仓库 `packages/helmd/` 明文构建与分发。
+- 免责声明：仅限自有或已获书面授权的安全测试；按“原样”提供、无任何担保，与 DeepSeek / DeepSeek Harness 无官方隶属关系。完整法律条款见 **[DISCLAIMER.md](DISCLAIMER.md)**。

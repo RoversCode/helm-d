@@ -1,10 +1,9 @@
-// On-demand release update check (GitHub Releases → npm registry fallback)
-// using zero-dependency SemVer 2.0.0 comparison so dev/newer builds never
-// falsely report an update.
+// On-demand release update check (GitHub Releases) using zero-dependency
+// SemVer 2.0.0 comparison so dev/newer builds never falsely report an update.
 
 import { requestText } from './http.js'
 
-const REPO = 'ADWMC/helm-d'
+const REPO = 'RoversCode/helm-d'
 const RELEASES_URL = `https://github.com/${REPO}/releases/latest`
 const CACHE_TTL_MS = 10 * 60_000
 
@@ -106,20 +105,8 @@ async function latestFromGithub(): Promise<{ version: string; url: string; notes
   }
 }
 
-async function latestFromNpm(): Promise<string> {
-  const response = await requestText('https://registry.npmjs.org/@adwmc/helm-d/latest', {
-    method: 'GET',
-    headers: { accept: 'application/json' },
-  })
-  if (response.status !== 200) throw new Error(`npm HTTP ${String(response.status)}`)
-  const data = JSON.parse(response.text) as { version?: unknown }
-  const version = normalizeVersion(data.version)
-  if (version === '') throw new Error('npm registry carries no version')
-  return version
-}
-
 /**
- * Compare `currentVersion` against the latest GitHub release (fallback: npm).
+ * Compare `currentVersion` against the latest GitHub release on `RoversCode/helm-d`.
  * Cached for 10 minutes unless `force` is true. Network failures populate `error`
  * rather than throwing.
  */
@@ -151,19 +138,7 @@ export async function checkForUpdate(currentVersion: string, force = false): Pro
     cache.set(current, { at: Date.now(), info })
     return info
   } catch (githubError) {
-    try {
-      const npmVersion = await latestFromNpm()
-      const info: UpdateInfo = {
-        ...base,
-        latest: npmVersion,
-        updateAvailable: isNewerVersion(npmVersion, current),
-      }
-      cache.set(current, { at: Date.now(), info })
-      return info
-    } catch (npmError) {
-      const ghMsg = githubError instanceof Error ? githubError.message : String(githubError)
-      const npmMsg = npmError instanceof Error ? npmError.message : String(npmError)
-      return { ...base, error: `github: ${ghMsg}; npm: ${npmMsg}` }
-    }
+    const ghMsg = githubError instanceof Error ? githubError.message : String(githubError)
+    return { ...base, error: `github: ${ghMsg}` }
   }
 }

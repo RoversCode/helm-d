@@ -7,21 +7,22 @@
 
 # helm-d
 
-**A streamlined security-analysis workflow plugin for DeepSeek Harness.**
+**A streamlined security-analysis workflow plugin for DeepSeek Harness (maintained fork of [ADWMC/helm-d](https://github.com/ADWMC/helm-d)).**
 
-8 zero-friction core tools · 52 curated playbooks · resumable cases & full evidence chain · 3 hot-swappable personas
+8 zero-friction core tools · 52 curated playbooks · resumable cases & full evidence chain · dual-anchor personas + custom instructions
 
-[![Release](https://img.shields.io/github/v/release/ADWMC/helm-d?style=flat-square&label=release)](https://github.com/ADWMC/helm-d/releases)
-[![Stars](https://img.shields.io/github/stars/ADWMC/helm-d?style=flat-square&logo=github&label=stars)](https://github.com/ADWMC/helm-d/stargazers)
-[![CI](https://img.shields.io/github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ADWMC/helm-d/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/RoversCode/helm-d?style=flat-square&label=release)](https://github.com/RoversCode/helm-d/releases)
+[![Stars](https://img.shields.io/github/stars/RoversCode/helm-d?style=flat-square&logo=github&label=stars)](https://github.com/RoversCode/helm-d/stargazers)
+[![CI](https://img.shields.io/github/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/RoversCode/helm-d/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-%40helm__xD-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/helm_xD)
 
 [Install](#install) · [Quick start](#quick-start) · [Workbench](#workbench) · [Tools](#tools) · [Docs](#docs) · [中文](README.md)
 
 </div>
 
-> **For authorized security testing only.** Full legal terms in [DISCLAIMER.en.md](DISCLAIMER.en.md).
+> **Upstream attribution**: Forked from [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (`v0.7.2`) for radical streamlining, DeepSeek Harness `0.3.0-rc.2` support, and ongoing independent maintenance, preserving the original [AGPL-3.0-or-later](LICENSE) license and upstream copyright notice.
+>
+> **Authorized use only**: Full legal terms in [DISCLAIMER.en.md](DISCLAIMER.en.md).
 
 ## What it is
 
@@ -34,11 +35,15 @@ helm-d is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 
 ## Install
 
-**Requirements**: Node >= 22.19 and the [`dsh`](https://github.com/deepseek-ai/deepseek-harness) CLI.
+**Requirements**: Node >= 22.19 and [`dsh`](https://github.com/deepseek-ai/deepseek-harness) (CLI or DeepSeek Harness Desktop).
 
 ```bash
-dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v0.7.2/helm-d.tgz
+# Web CLI profile
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 dsh web
+
+# DeepSeek Harness Desktop profile (restart Desktop app afterward)
+dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 ```
 
 > Always use a versioned `vX.Y.Z` URL. `releases/latest/download/*` is rolling and breaks pnpm lockfile sha512 integrity on subsequent releases (`ERR_PNPM_TARBALL_INTEGRITY`). See [install troubleshooting](docs/install-troubleshooting.md).
@@ -79,7 +84,7 @@ Open the right sidebar via `helmd` in the DSH session header (four focused tabs,
 | **stealth** | Low-noise / read-first / single-target | `packages/helmd/presets/profiles/stealth.md` |
 | **redteam-max** | Full attack-chain / complete deliverables | `packages/helmd/presets/profiles/redteam-max.md` |
 
-All three live as plaintext Markdown in the repository; switching disposes and re-registers the prompt section in place without restarting DSH.
+All three live as plaintext Markdown in the repository; switching disposes and re-registers both the prefix `helm-d:persona` and tail `helm-d:anchor` sections in place without restarting DSH.
 
 </details>
 
@@ -102,14 +107,14 @@ All three live as plaintext Markdown in the repository; switching disposes and r
 
 | Item | Requirement |
 |---|---|
-| DSH | `0.2.0-rc.1` – `0.2.2-rc.5`, `0.2.3-alpha.1` – `.4`, `0.3.0-alpha.1`, `0.3.0-rc.1` / **`0.3.0-rc.2`** (and `0.3.0`); bundled preset targets `0.3.0-rc.2` (`dsh-tool-document`), verified in an isolated `0.3.0-rc.2` install with cold start, HTTP APIs, all 8 tools, and 24/24 checks (live browser rendering and real-model sessions unverified) |
+| DSH | `0.2.0-rc.1` – `0.2.2-rc.5`, `0.2.3-alpha.1` – `.4`, `0.3.0-alpha.1`, `0.3.0-rc.1` / **`0.3.0-rc.2`** (and `0.3.0`); bundled preset targets `0.3.0-rc.2` (`dsh-tool-document`) with cross-host tool guards, verified in an isolated `0.3.0-rc.2` install with cold start, HTTP APIs, all 8 tools, and 24/24 checks (live browser rendering and real-model sessions unverified) |
 | Node | Plugin `>= 22.19.0`; DSH `0.3.0-rc.2` declares `^24.22.3 \|\| >= 26.13.1` |
 | Platforms | macOS / Linux (`bash`), Windows (`pwsh`) |
 
 ```bash
-# Update: remove first, then install the target version tag
+# Update: remove first, then install the target version tag (use --profile desktop for Desktop app)
 dsh plugin --profile web remove @adwmc/helm-d
-dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v0.7.2/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
 
 # Uninstall
 dsh plugin --profile web remove @adwmc/helm-d
@@ -122,37 +127,15 @@ dsh plugin --profile web remove @adwmc/helm-d
 - [Contributing](CONTRIBUTING.md)
 - [Security policy & trust boundaries](SECURITY.md)
 - [Changelog](CHANGELOG.md)
-- [Case study: BoosterX .NET license bypass](docs/case-studies/boosterx-dotnet-license-bypass.md)
+- [Case study (upstream archive): BoosterX .NET license bypass](docs/case-studies/boosterx-dotnet-license-bypass.md)
 
-## Community & sponsors
+## Upstream & Acknowledgements
 
-- Issues: [GitHub Issues](https://github.com/ADWMC/helm-d/issues)
-- Directories: [dshfind](https://dshfind.com/en/plugins/ADWMC/helm-d) · [DeepSeek Harness Plugin](https://deepseek-harness-plugin.com/plugins/helm-d/) · [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/ADWMC/helm-d--packages-helmd/)
-
-<details>
-<summary>Sponsors & acknowledgements (expand)</summary>
-<br/>
-
-<table>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://github.com/3641397194-wq/gpt6-Astra"><img src="https://github.com/3641397194-wq.png?size=200" alt="toki · 冷咖啡" width="150"></a></td>
-<td><strong>Thanks to toki</strong> · <a href="https://github.com/3641397194-wq/gpt6-Astra">冷咖啡 · 破甲工作台</a> · <a href="https://coldcoffeeai.com/">Relay</a></td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://huablog.org/register?aff=ATEp"><img src="https://cloudflareimg.cdn.sn/i/6a255150f1770_1780830544.jpeg" alt="Hua · Vector" width="150"></a></td>
-<td><strong>Thanks to Hua</strong> · <a href="https://huablog.org/register?aff=ATEp">Vector</a></td>
-</tr>
-<tr>
-<td width="180" align="center" valign="middle"><a href="https://tg.starontop.best/"><img src="https://tg.starontop.best/assets/common/images/default.jpg" alt="Quandianqian · TG accounts" width="150"></a></td>
-<td><strong>Partner link</strong> · <a href="https://tg.starontop.best/">Quandianqian · TG account shop</a></td>
-</tr>
-</table>
-
-Acknowledgements: [ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge).
-
-</details>
+- **Upstream origin**: [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (forked from `v0.7.2` for ongoing independent refactoring, DSH `0.3.0-rc.2` support, and instruction-obedience upgrades; package name `@adwmc/helm-d` is kept for seamless drop-in compatibility with existing DSH profiles).
+- **Further acknowledgements**: [ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge).
+- Issues: [GitHub Issues](https://github.com/RoversCode/helm-d/issues)
 
 ## License & Disclaimer
 
-- License: [AGPL-3.0-or-later](LICENSE), Copyright (C) 2026 ADWMC. Releases ship plaintext compiled artifacts directly from `packages/helmd/`.
-- Disclaimer: authorized security assessments only; provided "as is" without warranty; unaffiliated with DeepSeek or DeepSeek Harness. Full 17-section legal terms in **[DISCLAIMER.en.md](DISCLAIMER.en.md)**.
+- License: [AGPL-3.0-or-later](LICENSE), original work Copyright (C) 2026 ADWMC, fork & secondary development Copyright (C) 2026 RoversCode. Releases are built and published in plaintext via GitHub Actions directly from `packages/helmd/`.
+- Disclaimer: authorized security assessments only; provided "as is" without warranty; unaffiliated with DeepSeek or DeepSeek Harness. Full legal terms in **[DISCLAIMER.en.md](DISCLAIMER.en.md)**.

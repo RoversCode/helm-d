@@ -16,7 +16,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-$Repo = "ADWMC/helm-d"
+$Repo = "RoversCode/helm-d"
 $Bundle = "@adwmc/helm-d"
 $DSH_HOME = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }
 

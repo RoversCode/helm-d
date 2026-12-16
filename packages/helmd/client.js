@@ -992,7 +992,7 @@ exports.apply = function apply(ctx) {
 		var version = String((update && update.current) || props.version || "dev").replace(/^v/i, "");
 		var latest = update && update.latest ? String(update.latest).replace(/^v/i, "") : "";
 		var upgradeCmd = latest
-			? "dsh plugin --profile web remove @adwmc/helm-d\ndsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v" + latest + "/helm-d.tgz"
+			? "dsh plugin --profile web remove @adwmc/helm-d\ndsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v" + latest + "/helm-d.tgz"
 			: "";
 
 		function copyUpgrade() {
@@ -1068,7 +1068,7 @@ exports.apply = function apply(ctx) {
 					h("pre", { style: S.codeBlock }, upgradeCmd),
 					h("div", { style: merge(S.row, { marginTop: 6, gap: 8 }) },
 						h("button", { type: "button", className: "hm-btn", onClick: copyUpgrade, style: S.primaryBtn }, copiedCmd ? "已复制" : "复制更新命令"),
-						h("a", { href: update.releaseUrl || "https://github.com/ADWMC/helm-d/releases/latest", target: "_blank", rel: "noopener noreferrer", style: { fontSize: 11.5, color: TONE.info, textDecoration: "none" } }, "查看 Release")
+						h("a", { href: update.releaseUrl || "https://github.com/RoversCode/helm-d/releases/latest", target: "_blank", rel: "noopener noreferrer", style: { fontSize: 11.5, color: TONE.info, textDecoration: "none" } }, "查看 Release")
 					),
 					Array.isArray(update.releaseNotes) && update.releaseNotes.length > 0 ? h("div", { style: { display: "flex", flexDirection: "column", gap: 3, marginTop: 8 } },
 						update.releaseNotes.map(function (line, i) { return h("div", { key: i, style: S.caption }, "· " + line); })
@@ -1076,7 +1076,7 @@ exports.apply = function apply(ctx) {
 				) : null,
 				h("div", { style: merge(S.caption, { marginTop: 8 }) },
 					"仓库：",
-					h("a", { href: "https://github.com/ADWMC/helm-d", target: "_blank", rel: "noopener noreferrer", style: { color: TONE.info, textDecoration: "none" } }, "github.com/ADWMC/helm-d")
+					h("a", { href: "https://github.com/RoversCode/helm-d", target: "_blank", rel: "noopener noreferrer", style: { color: TONE.info, textDecoration: "none" } }, "github.com/RoversCode/helm-d")
 				)
 			)
 		);

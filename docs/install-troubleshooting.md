@@ -6,7 +6,7 @@
 
 ```text
 ERR_PNPM_TARBALL_INTEGRITY: Got unexpected checksum for
-"https://github.com/ADWMC/helm-d/releases/latest/download/helmd.tgz".
+"https://github.com/RoversCode/helm-d/releases/latest/download/helmd.tgz".
 ```
 
 失败后的自动回滚可能在同一处再次失败，表现为这个 profile 里的所有插件都无法更新。
@@ -23,10 +23,10 @@ ERR_PNPM_TARBALL_INTEGRITY: Got unexpected checksum for
 
 ```bash
 dsh plugin --profile web remove @adwmc/helm-d
-dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v<version>/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v<version>/helm-d.tgz
 ```
 
-把 `v<version>` 换成你要安装的 Release tag（见 [Releases](https://github.com/ADWMC/helm-d/releases)）。装完重启 DSH。
+把 `v<version>` 换成你要安装的 Release tag（见 [Releases](https://github.com/RoversCode/helm-d/releases)）。装完重启 DSH。
 
 ### 如果 remove 也失败
 
@@ -39,8 +39,8 @@ dsh plugin --profile web add https://github.com/ADWMC/helm-d/releases/download/v
 
 ## 为什么版本化 URL 安全
 
-`https://github.com/ADWMC/helm-d/releases/download/v<version>/...` 指向该 tag 下的固定资产；只要不覆盖这个已发布版本的资产，内容就保持不变。`latest/download` 则会随下一次 Release 改变。
+`https://github.com/RoversCode/helm-d/releases/download/v<version>/...` 指向该 tag 下的固定资产；只要不覆盖这个已发布版本的资产，内容就保持不变。`latest/download` 则会随下一次 Release 改变。
 
 发布者约定：新版本用新 tag，不覆盖已发布 tag 的同名资产。
 
-相关：[Issue #5](https://github.com/ADWMC/helm-d/issues/5) · [更新日志](../CHANGELOG.md)
+相关：[上游 Issue #5](https://github.com/ADWMC/helm-d/issues/5) · [更新日志](../CHANGELOG.md)

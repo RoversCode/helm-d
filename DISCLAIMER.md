@@ -179,8 +179,9 @@
 | 事项 | 渠道 |
 |---|---|
 | 安全问题 / 漏洞报告 | 见 [SECURITY.md](SECURITY.md) |
-| 侵权或内容问题 | [GitHub Issue](https://github.com/ADWMC/helm-d/issues) |
-| 项目主页 | <https://github.com/ADWMC/helm-d> |
+| 侵权或内容问题 | [GitHub Issue](https://github.com/RoversCode/helm-d/issues) |
+| 项目主页（当前维护 Fork） | <https://github.com/RoversCode/helm-d> |
+| 上游原项目 | <https://github.com/ADWMC/helm-d> |
 
 ## 18. 地域限制（中国大陆）
 

@@ -8,6 +8,7 @@
     "test": "pnpm build && pnpm test:checks",
     "test:preset": "node scripts/test-gen-preset.mjs",
     "test:checks": "node scripts/checks/run-all.mjs",
+    "eval": "node scripts/eval/run-eval.mjs --offline",
     "pack": "node scripts/pack.mjs",
     "test:pack": "node scripts/verify-pack.mjs",
     "check": "pnpm build && pnpm typecheck && pnpm test:checks"

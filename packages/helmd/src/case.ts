@@ -7,6 +7,7 @@ import {
   createReadStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
@@ -89,6 +90,12 @@ export interface DiskCaseSummary {
   evidenceCount: number
   findingCount: number
   updatedAt: string
+}
+
+export interface CaseQuickSummary {
+  evidenceCount: number
+  recentEvidence: Array<{ id: string; label: string }>
+  findings: Array<{ id: string; severity: FindingSeverity; status: FindingStatus; title: string }>
 }
 
 export function isFindingSeverity(value: unknown): value is FindingSeverity {
@@ -829,6 +836,77 @@ export async function closeCase(
 
 function sortFindings(items: Finding[]): Finding[] {
   return items.slice().sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.id.localeCompare(b.id))
+}
+
+/**
+ * Fast synchronous case dashboard summary for per-turn prompt injection.
+ * Reads only `evidence/*.meta.json` (plus legacy `.txt` filenames) and
+ * `findings.json` — never reads raw evidence `.txt` blobs, and returns an
+ * empty summary gracefully on any filesystem or parse error.
+ */
+export function summarizeCaseSync(caseDir: string): CaseQuickSummary {
+  const evidenceItems: Array<{ id: string; label: string }> = []
+  const coveredIds = new Set<string>()
+  const evDir = join(caseDir, 'evidence')
+
+  try {
+    const files = readdirSync(evDir)
+    for (const file of files) {
+      if (!file.endsWith('.meta.json')) continue
+      try {
+        const parsed = JSON.parse(readFileSync(join(evDir, file), 'utf8')) as Partial<EvidenceMeta> & { tool?: string }
+        if (typeof parsed.id === 'string' && parsed.id.trim() !== '') {
+          const id = parsed.id.trim()
+          coveredIds.add(id)
+          const label = typeof parsed.label === 'string' && parsed.label.trim() !== ''
+            ? parsed.label.trim()
+            : typeof parsed.tool === 'string' && parsed.tool.trim() !== ''
+              ? parsed.tool.trim()
+              : 'output'
+          evidenceItems.push({ id, label })
+        }
+      } catch { /* skip malformed .meta.json */ }
+    }
+
+    for (const file of files) {
+      if (file.endsWith('.meta.json')) continue
+      const match = /^(E-\d+)-(.+)\.txt$/.exec(file)
+      if (!match || coveredIds.has(match[1])) continue
+      coveredIds.add(match[1])
+      evidenceItems.push({ id: match[1], label: match[2] })
+    }
+  } catch { /* missing or unreadable evidence dir */ }
+
+  evidenceItems.sort((a, b) => evidenceOrder(a.id) - evidenceOrder(b.id) || a.id.localeCompare(b.id))
+
+  let findings: CaseQuickSummary['findings'] = []
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(findingsPath(caseDir), 'utf8'))
+    if (Array.isArray(parsed)) {
+      const normalized = parsed.map((entry, idx) =>
+        normalizeFinding((entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>, idx),
+      )
+      normalized.sort((a, b) => {
+        const fpDiff = (a.status === 'false_positive' ? 1 : 0) - (b.status === 'false_positive' ? 1 : 0)
+        if (fpDiff !== 0) return fpDiff
+        const sevDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
+        if (sevDiff !== 0) return sevDiff
+        return a.id.localeCompare(b.id)
+      })
+      findings = normalized.map((f) => ({
+        id: f.id,
+        severity: f.severity,
+        status: f.status,
+        title: f.title,
+      }))
+    }
+  } catch { /* missing or unreadable findings.json */ }
+
+  return {
+    evidenceCount: evidenceItems.length,
+    recentEvidence: evidenceItems.slice(-5),
+    findings,
+  }
 }
 
 export async function renderCaseReport(caseDir: string): Promise<string> {

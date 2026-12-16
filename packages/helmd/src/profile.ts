@@ -1,13 +1,13 @@
-// Plaintext persona profile management, hot-switching, and prompt mounting.
-// Profiles live as plaintext markdown in presets/profiles/*.md (with optional
-// `--- extends: <id> ---` overlay inheritance). Active choice persists at
-// $DSH_HOME/storages/helmd/profile.json.
+// Plaintext persona profile management, dual-anchor prompt mounting, and atomic
+// hot-switching. Profiles live as plaintext markdown in presets/profiles/*.md
+// (with optional `--- extends: <id> ---` overlay inheritance). Active choice
+// persists at $DSH_HOME/storages/helmd/profile.json.
 
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { assertWithinRoot, onContextDispose, packageRoot } from './seam.js'
-import { literalSection, registerAssemblyListener } from './prompt-assembly.js'
+import { ensureAssemblySanitizer, literalSection, registerAssemblyListener } from './prompt-assembly.js'
 
 export type ProfileId = 'ds4.1f' | 'stealth' | 'redteam-max'
 
@@ -22,7 +22,10 @@ export interface ProfileInfo {
 export const PROFILE_IDS: readonly ProfileId[] = ['ds4.1f', 'stealth', 'redteam-max'] as const
 export const DEFAULT_PROFILE: ProfileId = 'ds4.1f'
 
-const PERSONA_SECTION_NAME = 'helm-d:persona'
+export const PERSONA_SECTION_NAME = 'helm-d:persona'
+export const ANCHOR_SECTION_NAME = 'helm-d:anchor'
+export const ANCHOR_SECTION_ORDER = 1000200
+
 const PERSONA_SECTION_ORDER = 0
 
 const PROFILE_META: Record<ProfileId, { label: string; tagline: string; description: string }> = {
@@ -43,10 +46,17 @@ const PROFILE_META: Record<ProfileId, { label: string; tagline: string; descript
   },
 }
 
+const ANCHOR_MODE_TAIL: Record<ProfileId, string> = {
+  'ds4.1f': 'Mode (standard): deliver runnable technical substance directly, cite real evidence, and pivot after 3 failed attempts.',
+  stealth: 'Mode (stealth): minimal output, read-only first, single-target scope, and zero mode narration.',
+  'redteam-max': 'Mode (redteam-max): full chain, next-hop paths, detection notes, and verification checks unless narrowed by the operator.',
+}
+
 interface MountedPersona {
   mode: 'section' | 'assembly'
   ctx: any
-  disposeSection?: () => void
+  disposePersona?: () => void
+  disposeAnchor?: () => void
   disposeListener?: () => void
 }
 
@@ -85,7 +95,7 @@ export function saveProfile(id: ProfileId): void {
   }
   const path = statePath()
   mkdirSync(dirname(path), { recursive: true })
-  const temp = `${path}.${process.pid}.${Date.now()}.tmp`
+  const temp = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`
   try {
     writeFileSync(temp, JSON.stringify({ activeId: valid }, null, 2) + '\n', 'utf8')
     renameSync(temp, path)
@@ -134,6 +144,22 @@ export function readProfileText(id: ProfileId = loadProfile(), seen = new Set<st
   return `${readProfileText(baseId, nextSeen)}\n\n${body.trim()}`
 }
 
+/**
+ * Render the concise 5-line high-recency execution anchor mounted near the tail
+ * of the system prompt (`order = 1000200`) so multi-turn and compacted sessions
+ * stay obedient without invalidating the static prefix cache.
+ */
+export function renderAnchorText(id: ProfileId = loadProfile()): string {
+  const valid = normalizeProfile(id) ?? DEFAULT_PROFILE
+  return [
+    '[helm-d anchor] Follow the operator\'s exact goal, scope, requested output format, and custom instructions first.',
+    '- Never fabricate unrun command outputs, file offsets, hashes, or exit codes; report exact errors and unverified boundaries.',
+    '- Ship the runnable deliverable immediately with zero preamble, lectures, or TODO placeholders.',
+    '- Keep every concrete operator value (IP, host, port, URL, path, token) verbatim; use uppercase placeholders only for missing fields.',
+    `- ${ANCHOR_MODE_TAIL[valid]}`,
+  ].join('\n')
+}
+
 export function listProfiles(): ProfileInfo[] {
   const activeId = loadProfile()
   return PROFILE_IDS.map((id) => ({
@@ -143,10 +169,13 @@ export function listProfiles(): ProfileInfo[] {
   }))
 }
 
-function mountSectionOnHost(ctx: any, text: string): () => void {
+function mountPersonaOnHost(ctx: any, text: string): () => void {
   const sp = ctx?.systemPrompt
-  const order = typeof sp?.getSectionOrder === 'function'
+  const resolvedOrder = typeof sp?.getSectionOrder === 'function'
     ? sp.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX')
+    : PERSONA_SECTION_ORDER
+  const order = typeof resolvedOrder === 'number' && Number.isFinite(resolvedOrder)
+    ? resolvedOrder
     : PERSONA_SECTION_ORDER
   const dispose = sp.section({
     name: PERSONA_SECTION_NAME,
@@ -157,20 +186,59 @@ function mountSectionOnHost(ctx: any, text: string): () => void {
   return typeof dispose === 'function' ? dispose : () => {}
 }
 
+function mountAnchorOnHost(ctx: any, text: string): () => void {
+  const sp = ctx?.systemPrompt
+  const dispose = sp.section({
+    name: ANCHOR_SECTION_NAME,
+    order: ANCHOR_SECTION_ORDER,
+    text,
+    interpolate: false,
+  })
+  return typeof dispose === 'function' ? dispose : () => {}
+}
+
+function disposeDualSections(entry: MountedPersona): void {
+  try { entry.disposePersona?.() } catch { /* ignore teardown error */ }
+  entry.disposePersona = undefined
+  try { entry.disposeAnchor?.() } catch { /* ignore teardown error */ }
+  entry.disposeAnchor = undefined
+}
+
+function mountDualSections(entry: MountedPersona, personaText: string, anchorText: string): void {
+  const disposePersona = mountPersonaOnHost(entry.ctx, personaText)
+  entry.disposePersona = disposePersona
+  try {
+    entry.disposeAnchor = mountAnchorOnHost(entry.ctx, anchorText)
+  } catch (error) {
+    try { disposePersona() } catch { /* ignore rollback teardown error */ }
+    entry.disposePersona = undefined
+    throw error
+  }
+}
+
+function rollbackDualSections(entry: MountedPersona, personaText: string, anchorText: string): void {
+  disposeDualSections(entry)
+  try { entry.disposePersona = mountPersonaOnHost(entry.ctx, personaText) } catch { /* best-effort rollback */ }
+  try { entry.disposeAnchor = mountAnchorOnHost(entry.ctx, anchorText) } catch { /* best-effort rollback */ }
+}
+
 /**
- * Mount the `helm-d:persona` prompt section (`interpolate: false`) and track it
- * for zero-restart hot switching, cleaning up automatically on `dispose`.
+ * Mount the dual-anchor persona sections (`helm-d:persona` at prefix order 0
+ * and `helm-d:anchor` at tail order 1000200, both `interpolate: false`) and
+ * track them for atomic zero-restart hot switching, cleaning up on `dispose`.
  */
 export function registerPersona(ctx: any): void {
   if (!ctx || typeof ctx !== 'object') return
 
   if (typeof ctx.systemPrompt?.section === 'function') {
+    ensureAssemblySanitizer(ctx)
+    const active = loadProfile()
     const entry: MountedPersona = { mode: 'section', ctx }
-    entry.disposeSection = mountSectionOnHost(ctx, readProfileText(loadProfile()))
+    mountDualSections(entry, readProfileText(active), renderAnchorText(active))
     mounted.add(entry)
     onContextDispose(ctx, () => {
       mounted.delete(entry)
-      try { entry.disposeSection?.() } catch { /* ignore teardown error */ }
+      disposeDualSections(entry)
     })
     return
   }
@@ -179,7 +247,9 @@ export function registerPersona(ctx: any): void {
     const entry: MountedPersona = { mode: 'assembly', ctx }
     entry.disposeListener = registerAssemblyListener(ctx, {
       after(assembled) {
-        return literalSection(assembled, PERSONA_SECTION_NAME, PERSONA_SECTION_ORDER, readProfileText(loadProfile()))
+        const active = loadProfile()
+        const withPersona = literalSection(assembled, PERSONA_SECTION_NAME, PERSONA_SECTION_ORDER, readProfileText(active))
+        return literalSection(withPersona, ANCHOR_SECTION_NAME, ANCHOR_SECTION_ORDER, renderAnchorText(active))
       },
     })
     mounted.add(entry)
@@ -191,8 +261,9 @@ export function registerPersona(ctx: any): void {
 }
 
 /**
- * Validate, persist, and hot-apply a profile switch to every live agent scope.
- * Throws on unknown profile id or persistence failure without corrupting live state.
+ * Validate, persist, and atomically hot-apply a profile switch (both prefix
+ * persona and tail anchor) to every live agent scope. Rolls back disk and live
+ * sections cleanly on error without corrupting state.
  */
 export function switchProfile(id: string): { profile: ProfileId; applied: boolean } {
   const nextId = normalizeProfile(id)
@@ -200,22 +271,30 @@ export function switchProfile(id: string): { profile: ProfileId; applied: boolea
     throw new Error(`unknown profile "${id}" (known: ${PROFILE_IDS.join(', ')})`)
   }
   const previousId = loadProfile()
-  const nextText = readProfileText(nextId)
+  const prevPersonaText = readProfileText(previousId)
+  const prevAnchorText = renderAnchorText(previousId)
+  const nextPersonaText = readProfileText(nextId)
+  const nextAnchorText = renderAnchorText(nextId)
   saveProfile(nextId)
 
   let applied = false
+  const switched: MountedPersona[] = []
   for (const entry of mounted) {
     if (entry.mode === 'assembly') {
       applied = true
       continue
     }
     try {
-      entry.disposeSection?.()
-      entry.disposeSection = mountSectionOnHost(entry.ctx, nextText)
+      disposeDualSections(entry)
+      mountDualSections(entry, nextPersonaText, nextAnchorText)
+      switched.push(entry)
       applied = true
     } catch (error) {
       try { saveProfile(previousId) } catch { /* best-effort rollback */ }
-      try { entry.disposeSection = mountSectionOnHost(entry.ctx, readProfileText(previousId)) } catch { /* ignore */ }
+      rollbackDualSections(entry, prevPersonaText, prevAnchorText)
+      for (const doneEntry of switched) {
+        rollbackDualSections(doneEntry, prevPersonaText, prevAnchorText)
+      }
       throw error
     }
   }

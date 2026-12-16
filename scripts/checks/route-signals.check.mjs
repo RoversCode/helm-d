@@ -1,7 +1,9 @@
-// Subject: plaintext reference search and reading (dist/router.js).
+// Subject: plaintext reference search, calibrated scoring, runtime auto-hints
+// (dist/router.js + dist/runtime-context.js), and safe reading.
 // Runs offline without requiring a global dsh install: verifies curated
-// frontmatter corpus, bilingual (EN + ZH) search accuracy, path normalization,
-// pagination, fail-closed traversal/symlink rejection, and 2-tool registration.
+// frontmatter corpus, bilingual (EN + ZH) search & scoring calibration,
+// zero-noise runtime auto-hints + non-blocking CLI warmup + dispose,
+// path normalization, pagination, fail-closed traversal/symlink rejection, and tools.
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,9 +13,13 @@ import { distDir } from './artifacts.mjs'
 import { createReporter, skip } from './reporter.mjs'
 
 const routerEntry = join(distDir, 'router.js')
-if (!existsSync(routerEntry)) skip('route-signals', 'need packages/helmd/dist/router.js (run pnpm build)')
+const runtimeContextEntry = join(distDir, 'runtime-context.js')
+if (!existsSync(routerEntry) || !existsSync(runtimeContextEntry)) {
+  skip('route-signals', 'need packages/helmd/dist/{router,runtime-context}.js (run pnpm build)')
+}
 
 const router = await import(pathToFileURL(routerEntry).href)
+const runtimeContext = await import(pathToFileURL(runtimeContextEntry).href)
 const report = createReporter('route-signals')
 
 await report.check('curated plaintext reference corpus loads cleanly with valid frontmatter', async () => {
@@ -89,6 +95,108 @@ await report.check('registerKnowledgeTools exposes search_references and read_re
   assert.match(overviewOut, /web|native|mobile/)
   const readOut = await tools.get('read_reference').execute({ path: 'web/sqli' })
   assert.match(readOut, /SQL Injection|SQL 注入/i)
+})
+
+await report.check('searchReferencesScored calibrates security queries above threshold and generic chat near zero', async () => {
+  const minScore = runtimeContext.MIN_AUTO_HINT_SCORE
+  assert.ok(typeof minScore === 'number' && minScore > 0)
+
+  const positive = [
+    ['Frida 17 hook Android', 'native/frida-17x-api.md'],
+    ['APK 脱壳', 'mobile/android-unpacking.md'],
+    ['Flutter 抓包 SSL pinning', 'mobile/flutter-ssl-bypass.md'],
+    ['HTTP request smuggling', 'web/request-smuggling-cache.md'],
+    ['SQL injection', 'web/sqli.md'],
+    ['VMProtect PE', 'native/vmp-pe-fast-triage.md'],
+    ['PCAP protobuf', 'protocol/traffic-analysis-pcap.md'],
+    ['prompt injection MCP', 'ai-security/llm-prompt-injection.md'],
+  ]
+  for (const [query, expectedPath] of positive) {
+    const scored = await router.searchReferencesScored(query, undefined, 3)
+    assert.ok(scored.length > 0, `expected scored hits for "${query}"`)
+    assert.equal(scored[0].path, expectedPath, `query "${query}" top hit ${scored[0].path}, expected ${expectedPath}`)
+    assert.ok(scored[0].score >= minScore, `query "${query}" score ${scored[0].score} < ${minScore}`)
+  }
+
+  for (const generic of ['hello', 'fix typo in README', '帮我改个 README 错别字', 'what is 2+2', 'git status', 'list files']) {
+    const scored = await router.searchReferencesScored(generic, undefined, 3)
+    const topScore = scored[0]?.score ?? 0
+    assert.ok(topScore < minScore, `generic query "${generic}" scored ${topScore} >= ${minScore}`)
+  }
+})
+
+await report.check('buildRuntimeHints and registerRuntimeContext emit high-confidence hints, stay silent on generic chat, and dispose cleanly', async () => {
+  assert.equal(runtimeContext.RUNTIME_HINTS_SECTION, 'helm-d:hints')
+
+  const hit = await runtimeContext.buildRuntimeHints('用 Frida 17 hook Android 应用', { installedBins: [] })
+  assert.match(hit, /\[helm-d context\]/)
+  assert.match(hit, /native\/frida-17x-api\.md/)
+
+  for (const generic of ['hello', 'fix typo in README', 'git status', 'explain quicksort']) {
+    const empty = await runtimeContext.buildRuntimeHints(generic, { installedBins: [] })
+    assert.equal(empty, '', `expected empty runtime hints for generic prompt "${generic}"`)
+    const withBins = await runtimeContext.buildRuntimeHints(generic, { installedBins: ['nmap', 'tshark'], platform: 'linux' })
+    assert.match(withBins, /Installed CLIs \(linux\): nmap, tshark/)
+    assert.equal(/Relevant playbooks/i.test(withBins), false, `generic prompt "${generic}" must not emit playbook hints`)
+  }
+
+  // Ensure reference index is warm before exercising registerRuntimeContext assembly synchronously.
+  await router.listReferences()
+  const handlers = []
+  const disposeCbs = []
+  const ctx = {
+    on(event, handler) {
+      if (event === 'system-prompt/assemble') {
+        handlers.push(handler)
+        return () => {
+          const idx = handlers.indexOf(handler)
+          if (idx >= 0) handlers.splice(idx, 1)
+        }
+      }
+      if (event === 'dispose') disposeCbs.push(handler)
+      return () => {}
+    },
+  }
+
+  const t0 = performance.now()
+  runtimeContext.registerRuntimeContext(ctx)
+  const applyMs = performance.now() - t0
+  assert.ok(applyMs < 500, `registerRuntimeContext must be non-blocking (took ${applyMs.toFixed(1)}ms)`)
+  assert.ok(handlers.length >= 1, 'registerRuntimeContext must wire system-prompt/assemble')
+
+  const assemble = handlers[handlers.length - 1]
+  const secTurn = {
+    agent: {
+      id: 'rt-sec',
+      session: {
+        snapshotEvents: () => [{ type: 'user/message', seq: 1, time: 1, data: { message: { content: '分析这个加壳 VMP PE' } } }],
+      },
+    },
+  }
+  const assembledSec = await assemble({}, secTurn, async () => ({ sections: [] }))
+  const hintSec = assembledSec.sections.find((s) => s.name === runtimeContext.RUNTIME_HINTS_SECTION)
+  assert.ok(hintSec, 'helm-d:hints section must be emitted')
+  assert.equal(hintSec.interpolate, false)
+  assert.equal(hintSec.order, 1000050)
+  assert.match(hintSec.text, /native\/vmp-pe-fast-triage\.md/)
+
+  // Generic turn before background CLI warmup completes withdraws explicitly with ''.
+  const genericTurn = {
+    agent: {
+      id: 'rt-gen',
+      session: {
+        snapshotEvents: () => [{ type: 'user/message', seq: 1, time: 1, data: { message: { content: 'git status' } } }],
+      },
+    },
+  }
+  const assembledGen = await assemble({}, genericTurn, async () => ({ sections: [] }))
+  const hintGen = assembledGen.sections.find((s) => s.name === runtimeContext.RUNTIME_HINTS_SECTION)
+  assert.ok(hintGen, 'helm-d:hints section must be present for explicit withdrawal')
+  assert.equal(hintGen.interpolate, false)
+  assert.equal(/Relevant playbooks/i.test(hintGen.text), false)
+
+  for (const cb of disposeCbs) cb()
+  assert.equal(handlers.length, 0, 'dispose must remove runtime-context assembly listeners')
 })
 
 report.finish()

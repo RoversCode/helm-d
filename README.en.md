@@ -28,9 +28,9 @@
 helm-d is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin. It leaves the host binary untouched and adds four focused capabilities via Cordis hooks:
 
 - **8 ready-to-use orchestration tools**: all tools are available from turn 1 (no bootstrap wall), covering knowledge search, case lifecycle, full-content evidence capture, findings with repro verification, and local CLI discovery.
-- **Resumable cases & complete evidence chain**: run specialist CLIs via the host shell, store full unmodified outputs and SHA-256 hashes with `save_evidence`, record validated findings with `record_finding`, and export raw Markdown reports and SARIF 2.1.0.
-- **52 curated on-demand playbooks**: spanning `core`, `native`, `mobile`, `web`, `protocol`, `malware`, and `ai-security` with bilingual EN/ZH search — never stuffed into the system prompt.
-- **Three hot-swappable personas + optional stream retry**: plaintext `ds4.1f` / `stealth` / `redteam-max` switched live from the workbench without restart; no Star Gate popup and no punitive paperwork gates.
+- **Resumable cases & anti-drift evidence chain**: run specialist CLIs via the host shell, store full unmodified outputs and SHA-256 hashes with `save_evidence` (steering large outputs via file redirection), keep active goal/evidence/finding state anchored across turns, and export raw Markdown reports and SARIF 2.1.0.
+- **Zero-gate smart hints & 52 curated playbooks**: spans `core`, `native`, `mobile`, `web`, `protocol`, `malware`, and `ai-security`; probes local PATH CLIs asynchronously and surfaces compact 1–2 line playbook pointers only on high-confidence security turns (zero noise on regular chat).
+- **Dual-anchor personas + highest-priority custom instructions + soft-refusal retry**: plaintext `ds4.1f` / `stealth` / `redteam-max` hot-switched with a high-recency tail execution anchor, workbench-editable custom instructions persisted across restarts, and fast-pass streaming retry that catches delayed/soft refusals without adding TTFB to technical output.
 
 ## Install
 
@@ -66,7 +66,7 @@ search_references(query) / read_reference(path)
 Open the right sidebar via `helmd` in the DSH session header (four focused tabs, active-tab-only fetching, no polling storm):
 
 - **Case (default tab)**: displays the session-bound case; when unbound, supports **1-click bind/resume** of recent disk cases; when bound, offers severity/status filters, finding triage (`verified` / `false_positive` / `candidate` / `fixed`), **click-to-preview inline evidence**, and direct `.md` / `.sarif.json` file downloads.
-- **Profile**: instant zero-restart switching across `ds4.1f` (default), `stealth`, and `redteam-max`.
+- **Profile**: instant zero-restart switching across `ds4.1f` (default), `stealth`, and `redteam-max`, plus a persistent **Custom Instructions (highest priority)** editor with 1-click preference chips.
 - **Tools**: 36 curated cross-platform security CLIs showing live PATH probe status and OS-matched install commands (macOS / Linux / Windows) with 1-click copy.
 - **Settings**: persistent toggle for optional stream refusal retry, compact retry stats and recent log, plus on-demand update check generating exact target-version `remove` + `add` commands.
 

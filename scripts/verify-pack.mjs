@@ -29,10 +29,15 @@ const REQUIRED_FILES = [
   'dist/health.d.ts',
   'dist/index.js',
   'dist/index.d.ts',
+  'dist/custom-instructions.js',
+  'dist/custom-instructions.d.ts',
+  'dist/runtime-context.js',
+  'dist/runtime-context.d.ts',
 ]
 
 const FORBIDDEN_PREFIXES = [
   '.real/',
+  'eval/',
   'node_modules/',
   'scripts/',
   'src/',
@@ -187,7 +192,15 @@ function verify(pkg, source) {
     fail(`${source}: expected at least ${MIN_REFERENCE_DOCS} references/**/*.md files, found ${refDocs.length}`)
   }
 
-  for (const rel of ['dist/health.js', 'dist/index.js', 'client.js', 'cordis.patch.yml', 'preset.generated.patch.yml']) {
+  for (const rel of [
+    'dist/health.js',
+    'dist/index.js',
+    'dist/custom-instructions.js',
+    'dist/runtime-context.js',
+    'client.js',
+    'cordis.patch.yml',
+    'preset.generated.patch.yml',
+  ]) {
     if (got.has(rel) && pkg.size(rel) === 0) fail(`${source}: ${rel} is empty`)
   }
 

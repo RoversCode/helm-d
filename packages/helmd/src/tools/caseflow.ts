@@ -6,7 +6,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import {
   bindCase,
   bindCaseByName,
@@ -53,12 +53,29 @@ function sessionWorkspace(exec?: ExecLike): string | undefined {
 }
 
 function resolveFileSafe(filePath: string, allowedRoots: string[]): string {
-  const abs = resolve(filePath)
+  const trimmed = filePath.trim()
+  if (!trimmed) {
+    throw new Error('file path is required')
+  }
+  if (isAbsolute(trimmed)) {
+    const abs = resolve(trimmed)
+    for (const root of allowedRoots) {
+      try {
+        return assertWithinRoot(root, abs)
+      } catch { /* try next allowed root */ }
+    }
+    throw new Error(`file path escapes allowed workspace directories: ${filePath}`)
+  }
+
+  let firstContained: string | null = null
   for (const root of allowedRoots) {
     try {
-      return assertWithinRoot(root, abs)
+      const candidate = assertWithinRoot(root, trimmed)
+      if (existsSync(candidate)) return candidate
+      if (firstContained === null) firstContained = candidate
     } catch { /* try next allowed root */ }
   }
+  if (firstContained !== null) return firstContained
   throw new Error(`file path escapes allowed workspace directories: ${filePath}`)
 }
 
@@ -91,9 +108,11 @@ export function registerCaseTools(ctx: any): void {
           root,
         })
         bindCase(sid, meta)
+        const evidenceDir = `${meta.dir.replace(/[\\/]+$/, '')}/evidence/`
         return [
           `Case opened: ${meta.name}`,
           `Workspace: ${meta.dir}`,
+          `Evidence dir: ${evidenceDir} (redirect large CLI outputs >4KB here, then ingest via save_evidence(file=...))`,
           `Goal: ${meta.goal}`,
           ...(meta.samples && meta.samples.length > 0
             ? [`Samples hashed: ${meta.samples.map((s) => `${s.name} (${s.sha256.slice(0, 12)})`).join(', ')}`]
@@ -176,11 +195,12 @@ export function registerCaseTools(ctx: any): void {
     name: 'save_evidence',
     description:
       'Persist raw external CLI output or a file into the active case evidence/ directory with an E-xxx id. ' +
-      'Full raw content is always stored intact on disk.',
+      'For large CLI outputs (>4KB), redirect shell output to <case_dir>/evidence/<name>.log (or workspace/tmp) and pass `file` ' +
+      'instead of inline `content` — preserves exact raw bytes on disk while saving context tokens.',
     parameters: {
       label: { type: 'string', required: true, description: 'Short source label, e.g. "nmap-scan", "strings", "frida-trace".' },
-      content: { type: 'string', description: 'Raw text output to persist.' },
-      file: { type: 'string', description: 'Optional local file path to ingest instead of inline content.' },
+      content: { type: 'string', description: 'Raw text output to persist inline (best for concise outputs <=4KB).' },
+      file: { type: 'string', description: 'Preferred for large outputs (>4KB): local file path inside case dir, workspace, or tmpdir to ingest verbatim.' },
       summary: { type: 'string', description: 'Short 1-line summary of what this evidence shows.' },
       cmd: { type: 'string', description: 'Exact command that produced this output.' },
     },
@@ -195,10 +215,11 @@ export function registerCaseTools(ctx: any): void {
       let raw = args.content ?? ''
       if (!raw && args.file) {
         const ws = sessionWorkspace(exec)
-        const allowed = [active.dir, tmpdir(), ...(ws ? [ws] : [process.cwd()])]
+        const workspace = ws ?? process.cwd()
+        const allowedRoots = [...new Set([active.dir, workspace, tmpdir()])]
         let safePath: string
         try {
-          safePath = resolveFileSafe(args.file, allowed)
+          safePath = resolveFileSafe(args.file, allowedRoots)
         } catch (error) {
           return `REJECTED — ${error instanceof Error ? error.message : String(error)}`
         }

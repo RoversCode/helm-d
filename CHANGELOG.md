@@ -9,7 +9,16 @@
 > - `v0.1.4` 从未创建（tag / release / 本日志均无），版本线从 0.1.3 直接到 0.1.5。
 > - 2026-11-02 仓库公开历史被压平为单个"初始提交（历史归档）"提交，0.5.2 及更早的 tag 均指向该提交；这些版本的条目日期取自原私有历史，**不可再经 git 核验**，以 GitHub Releases 页面的 `published_at` 为准。
 
-## [Unreleased]（架构瘦身 · DSH 0.3.0-rc.2 适配 · P0/P1 修复 · 体验重构）
+## [Unreleased]（架构瘦身 · DSH 0.3.0-rc.2 适配 · 指令遵循与实战效果强化 · P0/P1 修复）
+
+### 指令遵循与实战效果强化
+
+- **双锚点 Prompt 架构与规则冲突消除**：消除 `ds4.1f.md` 与 `redteam-max.md` 的占位符冲突（操作者给出的真实值一律原样进入命令，占位符仅用于缺失字段），移除通用 persona 中误入的仓库开发汇报标签，确立 3 级指令优先级；`profile.ts` 同时挂载前置 `helm-d:persona`（`order = 0`，稳住 KV Cache）与尾部高近因执行锚点 `helm-d:anchor`（`order = 1000200`）；`prompt-assembly.ts` 补齐 `0.3.0-rc.2` 中文默认身份句与带点号模型名剥离，并以显式空文本撤回 `harness:identity`。
+- **最高优先级用户自定义指令**：新增 `custom-instructions.ts`（持久化于 `$DSH_HOME/storages/helmd/custom-instructions.md`，`order = 1000300` 实时热生效与空串撤回）、`GET/POST /api/helmd/instructions` 路由，以及工作台「破甲」页内含 4 个常用快捷偏好标签与未保存脏态保护的编辑器。
+- **零门禁智能环境感知与手册提示**：新增 `runtime-context.ts`（`helm-d:hints`，`order = 1000050`），后台非阻塞探测本机已装安全 CLI，并在高置信命中安全实战主题时注入 1–2 行手册索引提示（42 项非安全常规对话测试零误报）。
+- **防跑偏 Case 焦点卡与大输出直落引导**：升级 `case-context.ts` 与 `case.ts#summarizeCaseSync`，实时锚定活跃目标、最近证据与结论清单；`begin_case` / `save_evidence` 明确引导 `>4KB` CLI 输出重定向落盘后以 `file` 导入。
+- **流式软拒答捕获与快通优化**：`llm-stream-hook.ts` 窗口扩至 220 字符捕获礼貌开场后的延迟软拒答，同时以 `isLikelyTechnicalFastPass` 保证代码/命令/结构化技术输出零额外首字延迟；最终重试改为独立中性技术聚焦提示并保持调用方原始 `stop` 恢复。
+- **效果与遵循回归评测套件**：新增 `scripts/eval/suite.json`（15 题）与 `scripts/eval/run-eval.mjs`（支持 `--offline` 离线与 `--live` 真实 OpenAI 兼容端点评测），可通过 `pnpm run eval` 运行（不打进发布包）。
 
 ### 新版 DSH 兼容（0.3.0-rc.2）
 

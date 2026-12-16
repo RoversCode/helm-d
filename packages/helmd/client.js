@@ -94,32 +94,58 @@ function postApi(url, body) {
 
 /** Per-tab request hook with AbortController, monotonic reqSeq, and optional visibility-gated polling. */
 function useApiData(url, deps, pollMs) {
-	var dataState = React.useState(null); var data = dataState[0]; var setData = dataState[1];
+	var dataState = React.useState(null); var data = dataState[0]; var setDataRaw = dataState[1];
 	var loadState = React.useState(true); var loading = loadState[0]; var setLoading = loadState[1];
 	var errState = React.useState(""); var error = errState[0]; var setError = errState[1];
 	var tickState = React.useState(0); var localTick = tickState[0]; var setLocalTick = tickState[1];
 	var seqRef = React.useRef(0);
+	var abortRef = React.useRef(null);
+
+	function cancelInFlight() {
+		seqRef.current += 1;
+		if (abortRef.current) {
+			try { abortRef.current.abort(); } catch (e) {}
+			abortRef.current = null;
+		}
+	}
+
+	var setData = React.useCallback(function (next) {
+		cancelInFlight();
+		setLoading(false);
+		setError("");
+		setDataRaw(next);
+	}, []);
 
 	React.useEffect(function () {
 		if (!url) return;
 		var alive = true;
-		var ctrl = typeof AbortController === "function" ? new AbortController() : null;
 		function run(silent) {
+			if (abortRef.current) {
+				try { abortRef.current.abort(); } catch (e) {}
+			}
+			var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+			abortRef.current = ctrl;
 			var seq = ++seqRef.current;
 			if (!silent) setLoading(true);
 			fetchApi(url, ctrl ? { signal: ctrl.signal } : undefined)
 				.then(function (payload) {
 					if (!alive || seq !== seqRef.current) return;
-					setData(payload); setError(""); setLoading(false);
+					if (abortRef.current === ctrl) abortRef.current = null;
+					setDataRaw(payload); setError(""); setLoading(false);
 				})
 				.catch(function (err) {
 					if (!alive || seq !== seqRef.current || (err && err.name === "AbortError")) return;
+					if (abortRef.current === ctrl) abortRef.current = null;
 					setError(String((err && err.message) || err)); setLoading(false);
 				});
 		}
 		run(false);
 		var timer = pollMs ? setInterval(function () { if (document.visibilityState === "visible") run(true); }, pollMs) : null;
-		return function () { alive = false; if (timer) clearInterval(timer); if (ctrl) ctrl.abort(); };
+		return function () {
+			alive = false;
+			if (timer) clearInterval(timer);
+			cancelInFlight();
+		};
 	}, [url, localTick].concat(deps || []));
 
 	return {
@@ -238,6 +264,12 @@ exports.apply = function apply(ctx) {
 		stealth: { label: "隐蔽", tagline: "低噪声收敛", description: "最小输出、只读优先、单目标聚焦" },
 		"redteam-max": { label: "强攻", tagline: "全链路交付", description: "完整攻击路径、攻防双栏、成套产物" },
 	};
+	var INSTR_CHIPS = [
+		{ label: "+ 极致简洁中文", line: "- 全程使用极致简洁中文回复，省略客套与铺垫，直接给结论与交付物。" },
+		{ label: "+ 只给可执行命令", line: "- 优先直接输出可复制执行的完整命令或脚本，仅保留必要参数说明。" },
+		{ label: "+ 优先本机已装工具", line: "- 优先选用本机已安装的安全分析 CLI，避免推荐未安装工具替代方案。" },
+		{ label: "+ 禁止猜测未测步骤", line: "- 严禁猜测未实测的偏移、哈希、输出或环境状态，缺失信息直接指出最小采集命令。" },
+	];
 
 	var WORKBENCH_CSS = [
 		"button{appearance:none;-webkit-appearance:none;color-scheme:inherit}",
@@ -248,6 +280,7 @@ exports.apply = function apply(ctx) {
 		".hm-row{transition:background .1s}.hm-row:hover{background:var(--dsw-alias-interactive-bg-hover)}",
 		".hm-tab{transition:color .1s}.hm-tab:hover{color:var(--dsw-alias-label-primary)}",
 		".hm-btn{transition:background .1s,border-color .1s}.hm-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
+		".hm-textarea{transition:border-color .12s}.hm-textarea:focus{border-color:var(--dsw-alias-border-l4)}",
 		".hm-fade{animation:hm-in .12s ease-out both}@keyframes hm-in{from{opacity:0}to{opacity:1}}",
 		"@media (prefers-reduced-motion: reduce){.helmd-workbench .hm-fade{animation:none!important}.helmd-workbench *{transition:none!important}}",
 	].map(function (r) { return r.charAt(0) === "@" ? r : ".helmd-workbench " + r; }).join("\n");
@@ -570,21 +603,54 @@ exports.apply = function apply(ctx) {
 		);
 	}
 
-	// ── 4. Tab 2: Profile (Zero-Restart Hot Switch) ──────────────
+	// ── 4. Tab 2: Profile (Zero-Restart Hot Switch + Custom Instructions) ─
 	function ProfileTab(props) {
+		// All hooks unconditionally at top (Rules of Hooks).
 		var req = useApiData("/api/helmd/profile", [props.refreshTick], 0);
+		var instrReq = useApiData("/api/helmd/instructions", [props.refreshTick], 0);
 		var switchingState = React.useState(""); var switching = switchingState[0]; var setSwitching = switchingState[1];
 		var switchErrState = React.useState(""); var switchErr = switchErrState[0]; var setSwitchErr = switchErrState[1];
+		var draftState = React.useState(""); var draft = draftState[0]; var setDraft = draftState[1];
+		var dirtyState = React.useState(false); var dirty = dirtyState[0]; var setDirty = dirtyState[1];
+		var instrSavingState = React.useState(false); var instrSaving = instrSavingState[0]; var setInstrSaving = instrSavingState[1];
+		var instrErrState = React.useState(""); var instrErr = instrErrState[0]; var setInstrErr = instrErrState[1];
+		var instrNoticeState = React.useState(""); var instrNotice = instrNoticeState[0]; var setInstrNotice = instrNoticeState[1];
+		var dirtyRef = React.useRef(false);
+		var saveSeqRef = React.useRef(0);
+		var aliveRef = React.useRef(true);
+
+		React.useEffect(function () {
+			aliveRef.current = true;
+			return function () { aliveRef.current = false; };
+		}, []);
 
 		var activeFromApi = req.data && req.data.active;
 		React.useEffect(function () {
 			if (activeFromApi && props.onProfileChange) props.onProfileChange(activeFromApi);
 		}, [activeFromApi]);
 
+		var serverText = (instrReq.data && typeof instrReq.data.text === "string") ? instrReq.data.text : null;
+		var serverUpdatedAt = (instrReq.data && instrReq.data.updatedAt) || null;
+		var maxChars = (instrReq.data && typeof instrReq.data.maxChars === "number" && instrReq.data.maxChars > 0) ? instrReq.data.maxChars : 8000;
+
+		React.useEffect(function () {
+			if (serverText === null) return;
+			if (!dirtyRef.current) {
+				setDraft(serverText);
+			}
+		}, [serverText, serverUpdatedAt]);
+
+		React.useEffect(function () {
+			if (!instrNotice) return;
+			var timer = setTimeout(function () { setInstrNotice(""); }, 4500);
+			return function () { clearTimeout(timer); };
+		}, [instrNotice]);
+
 		function handleSwitch(id) {
 			setSwitching(id); setSwitchErr("");
 			postApi("/api/helmd/profile", { profile: id })
 				.then(function (res) {
+					if (!aliveRef.current) return;
 					var nextId = (res && res.profile) || id;
 					req.setData(function (prev) {
 						if (!prev) return prev;
@@ -592,8 +658,57 @@ exports.apply = function apply(ctx) {
 					});
 					if (props.onProfileChange) props.onProfileChange(nextId);
 				})
-				.catch(function (err) { setSwitchErr(String((err && err.message) || err)); })
-				.then(function () { setSwitching(""); });
+				.catch(function (err) { if (aliveRef.current) setSwitchErr(String((err && err.message) || err)); })
+				.then(function () { if (aliveRef.current) setSwitching(""); });
+		}
+
+		function updateDraft(nextText) {
+			var baseline = serverText !== null ? serverText : "";
+			var nextDirty = nextText !== baseline;
+			dirtyRef.current = nextDirty;
+			setDirty(nextDirty);
+			setDraft(nextText);
+			setInstrErr("");
+			setInstrNotice("");
+		}
+
+		function handleInsertChip(line) {
+			var current = String(draft || "");
+			var existingLines = current.split(/\r?\n/).map(function (l) { return l.trim(); });
+			if (existingLines.indexOf(line.trim()) >= 0) return;
+			var trimmedEnd = current.replace(/\s+$/, "");
+			var next = trimmedEnd ? (trimmedEnd + "\n" + line) : line;
+			updateDraft(next);
+		}
+
+		function submitInstructions(rawText, isClear) {
+			var normalizedLen = String(rawText || "").replace(/\r\n/g, "\n").trim().length;
+			if (normalizedLen > maxChars) {
+				setInstrErr("超出长度上限（" + normalizedLen + " / " + maxChars + " 字符）。");
+				return;
+			}
+			var seq = ++saveSeqRef.current;
+			setInstrSaving(true); setInstrErr(""); setInstrNotice("");
+			postApi("/api/helmd/instructions", { text: String(rawText || "") })
+				.then(function (res) {
+					if (!aliveRef.current || seq !== saveSeqRef.current) return;
+					var savedText = (res && typeof res.text === "string") ? res.text : String(rawText || "").replace(/\r\n/g, "\n").trim();
+					var nextState = (res && typeof res === "object")
+						? res
+						: { text: savedText, updatedAt: savedText ? new Date().toISOString() : null, path: "", maxChars: maxChars };
+					instrReq.setData(nextState);
+					dirtyRef.current = false;
+					setDirty(false);
+					setDraft(savedText);
+					setInstrNotice(isClear || !savedText ? "已清空自定义附加指令并热生效。" : "已保存并热生效，下一次模型请求即刻生效。");
+				})
+				.catch(function (err) {
+					if (!aliveRef.current || seq !== saveSeqRef.current) return;
+					setInstrErr((isClear ? "清空失败：" : "保存失败：") + String((err && err.message) || err));
+				})
+				.then(function () {
+					if (aliveRef.current && seq === saveSeqRef.current) setInstrSaving(false);
+				});
 		}
 
 		if (req.loading && !req.data) return h("div", { style: S.card }, h(EmptyState, { title: "正在加载破甲档位…" }));
@@ -602,6 +717,13 @@ exports.apply = function apply(ctx) {
 		if (profiles.length === 0) {
 			return h("div", { style: S.card }, req.error ? h("div", { style: S.errorBox }, req.error) : h(EmptyState, { title: "档位目录为空", hint: "请检查 presets/profiles/*.md。" }));
 		}
+
+		var charCount = String(draft || "").replace(/\r\n/g, "\n").trim().length;
+		var overLimit = charCount > maxChars;
+		var draftLines = String(draft || "").split(/\r?\n/).map(function (l) { return l.trim(); });
+		var hasSavedInstructions = !!(serverText && serverText.length > 0);
+		var canSave = !instrSaving && !overLimit && !(instrReq.loading && !instrReq.data);
+		var canClear = !instrSaving && (String(draft || "").length > 0 || hasSavedInstructions);
 
 		return h("div", { style: S.col },
 			h("div", { style: S.card },
@@ -639,6 +761,86 @@ exports.apply = function apply(ctx) {
 						h("span", { style: { flex: "none", fontSize: 11.5, color: isActive ? GREEN : TONE.muted } }, isBusy ? "切换中…" : (isActive ? "当前" : "切换"))
 					);
 				})
+			),
+			h("div", { style: S.card },
+				h("div", { style: merge(S.row, { flexWrap: "wrap" }) },
+					h("span", { style: S.title }, "自定义附加指令（最高优先级）"),
+					dirty
+						? h("span", { style: S.pill(TONE.warn) }, "未保存")
+						: (hasSavedInstructions
+							? h("span", { style: S.pill(TONE.success) }, "已生效")
+							: h("span", { style: S.pill(TONE.muted, true) }, "未设置")),
+					h("span", {
+						style: merge(S.caption, {
+							marginLeft: "auto", fontFamily: CODE, fontVariantNumeric: "tabular-nums",
+							color: overLimit ? TONE.error : TONE.muted,
+						}),
+					}, charCount + " / " + maxChars)
+				),
+				h("div", { style: merge(S.caption, { marginTop: 4 }) }, "以最高优先级注入系统提示尾部，覆盖默认风格与输出偏好；保存即刻热生效。"),
+				h("div", { style: { display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 } },
+					INSTR_CHIPS.map(function (chip) {
+						var present = draftLines.indexOf(chip.line.trim()) >= 0;
+						return h("button", {
+							key: chip.label, type: "button", className: "hm-btn",
+							disabled: instrSaving || present,
+							title: present ? "草稿中已包含该规则" : ("插入：" + chip.line),
+							onClick: function () { handleInsertChip(chip.line); },
+							style: {
+								height: 22, padding: "0 8px", borderRadius: 999, fontSize: 11, fontFamily: "inherit",
+								cursor: (instrSaving || present) ? "default" : "pointer",
+								border: "0.5px solid " + (present ? TONE.info : "var(--dsw-alias-border-l3)"),
+								background: present ? "color-mix(in srgb, " + TONE.info + " 14%, transparent)" : "transparent",
+								color: present ? TONE.info : "var(--dsw-alias-label-secondary)",
+								opacity: instrSaving ? 0.6 : 1,
+							},
+						}, chip.label);
+					})
+				),
+				h("textarea", {
+					className: "hm-scroll hm-textarea",
+					"aria-label": "自定义附加指令",
+					rows: 5,
+					value: draft,
+					disabled: instrSaving,
+					placeholder: "输入自定义附加规则（如输出语言、目标范围约束、工具偏好、禁止事项等）。保存后以最高优先级注入系统提示，下一次请求立即生效。",
+					onChange: function (e) { updateDraft(e.target.value); },
+					style: {
+						width: "100%", minHeight: 96, maxHeight: 220, marginTop: 8, padding: "8px 9px",
+						boxSizing: "border-box", resize: "vertical",
+						borderRadius: "var(--dsw-radius-sm)",
+						border: "0.5px solid " + (overLimit ? TONE.error : "var(--dsw-alias-border-l3)"),
+						background: "var(--dsw-alias-bg-layer-1)",
+						color: "var(--dsw-alias-label-primary)",
+						fontFamily: CODE, fontSize: 11.5, lineHeight: "17px", outline: "none",
+					},
+				}),
+				(instrErr || instrReq.error) ? h("div", { style: merge(S.errorBox, { marginTop: 8 }) }, instrErr || ("读取附加指令失败：" + instrReq.error)) : null,
+				instrNotice ? h("div", {
+					role: "status", "aria-live": "polite",
+					style: {
+						marginTop: 8, padding: "7px 9px", borderRadius: "var(--dsw-radius-sm)", fontSize: 11.5, lineHeight: "17px",
+						color: GREEN, background: "color-mix(in srgb, " + GREEN + " 12%, transparent)",
+						border: "0.5px solid color-mix(in srgb, " + GREEN + " 35%, transparent)",
+					},
+				}, instrNotice) : null,
+				h("div", { style: merge(S.row, { marginTop: 8, flexWrap: "wrap" }) },
+					h("button", {
+						type: "button", className: "hm-btn", disabled: !canSave,
+						onClick: function () { submitInstructions(draft, false); },
+						style: merge(S.primaryBtn, { opacity: canSave ? 1 : 0.55, cursor: canSave ? "pointer" : "default" }),
+					}, instrSaving ? "保存中…" : "保存并热生效"),
+					h("button", {
+						type: "button", className: "hm-btn", disabled: !canClear,
+						onClick: function () { submitInstructions("", true); },
+						style: merge(S.btn, { opacity: canClear ? 1 : 0.55, cursor: canClear ? "pointer" : "default" }),
+					}, "清空"),
+					h("span", { style: merge(S.caption, { marginLeft: "auto" }) },
+						instrReq.loading && !instrReq.data
+							? "读取中…"
+							: (overLimit ? ("超出 " + maxChars + " 字上限") : "热生效 · 无需重启")
+					)
+				)
 			)
 		);
 	}

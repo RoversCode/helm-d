@@ -24,7 +24,10 @@ const {
   createCase,
   getBoundCase,
   listCasesOnDisk,
+  saveEvidence,
+  summarizeCaseSync,
   unbindCase,
+  upsertFinding,
 } = await import(pathToFileURL(caseEntry).href)
 const { CASE_SECTION, renderCaseContext, registerCaseContext } = await import(pathToFileURL(contextEntry).href)
 const report = createReporter('case-session')
@@ -69,14 +72,52 @@ try {
     assert.equal(fresh.getBoundCase('sess-A')?.name, meta.name)
   })
 
-  await report.check('the prompt section names the active case and clean tools', () => {
-    const text = renderCaseContext(meta)
-    assert.match(text, new RegExp(`Active case: ${meta.name}`))
-    assert.match(text, /prove the case is session-bound/)
-    assert.match(text, /case_status\(\)/)
-    assert.match(text, /save_evidence\(\)/)
-    assert.match(text, /record_finding\(\)/)
-    assert.match(text, /end_case\(\)/)
+  await report.check('the prompt section renders anti-drift dashboard, evidence/findings summary, and >4KB redirection guidance', async () => {
+    const emptySummary = summarizeCaseSync(meta.dir)
+    assert.deepEqual(emptySummary, { evidenceCount: 0, recentEvidence: [], findings: [] })
+    assert.deepEqual(summarizeCaseSync(join(home, 'nonexistent-case-dir')), { evidenceCount: 0, recentEvidence: [], findings: [] })
+
+    const emptyText = renderCaseContext(meta)
+    assert.match(emptyText, new RegExp(`Active case: ${meta.name}`))
+    assert.match(emptyText, /Goal: prove the case is session-bound/)
+    assert.match(emptyText, /Evidence \(0\): none/)
+    assert.match(emptyText, /Findings \(0\): none/)
+    assert.match(emptyText, /Stay focused on Goal above/)
+    assert.match(emptyText, />4KB.*\/evidence\/.*save_evidence\(file=\.\.\.\)/)
+    assert.match(emptyText, /case_status\(\)/)
+    assert.match(emptyText, /save_evidence\(\)/)
+    assert.match(emptyText, /record_finding\(\)/)
+    assert.match(emptyText, /end_case\(\)/)
+
+    const ev1 = await saveEvidence(meta.dir, 'nmap-scan', 'PORT 8080/tcp open http', 'initial scan', { cmd: 'nmap -p 8080 example.com' })
+    const ev2 = await saveEvidence(meta.dir, 'headers', 'HTTP/1.1 200 OK', 'headers dump')
+    await upsertFinding(meta.dir, {
+      title: 'Low noise info',
+      severity: 'low',
+      status: 'false_positive',
+      detail: 'ruled out',
+      evidenceIds: [ev1.id],
+      reproCmd: 'curl -I http://example.com',
+    })
+    await upsertFinding(meta.dir, {
+      title: 'SQLi on items endpoint',
+      severity: 'high',
+      status: 'verified',
+      detail: 'confirmed boolean diff',
+      evidenceIds: [ev2.id],
+      reproCmd: 'curl http://example.com/items?id=1',
+    })
+
+    const populated = summarizeCaseSync(meta.dir)
+    assert.equal(populated.evidenceCount, 2)
+    assert.deepEqual(populated.recentEvidence.map((e) => e.id), [ev1.id, ev2.id])
+    assert.equal(populated.findings.length, 2)
+    assert.equal(populated.findings[0].severity, 'high', 'high severity active finding must sort ahead of false_positive')
+    assert.equal(populated.findings[1].status, 'false_positive')
+
+    const popText = renderCaseContext(meta)
+    assert.match(popText, /Evidence \(2\): E-001\(nmap-scan\), E-002\(headers\)/)
+    assert.match(popText, /Findings \(2\): F-002 \[high\/verified\] SQLi on items endpoint/)
   })
 
   await report.check('the assembly listener injects a literal section only for the bound session', async () => {

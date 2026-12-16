@@ -25,11 +25,11 @@ pnpm test:checks
 
 | 路径 | 职责 |
 |---|---|
-| `packages/helmd/src/` | 插件 TypeScript 源码（18 个模块）：宿主入口 `health.ts`、Agent 入口 `index.ts`、12 路由 `api-routes.ts`、Case 引擎 `case.ts`、知识检索 `router.ts`、工具探测 `toolbox/`、三档 persona `profile.ts`、可选流式重试 `llm-stream-hook.ts`、代理 HTTP `http.ts`、SemVer 更新检查 `update-check.ts` |
-| `packages/helmd/client.js` | Web 工作台前端（4 个 Tab：Case / 破甲 / 工具 / 设置，纯 `React.createElement` + DSH `--dsw-*` token） |
+| `packages/helmd/src/` | 插件 TypeScript 源码（20 个模块）：宿主入口 `health.ts`、Agent 入口 `index.ts`、12 路径 `api-routes.ts`、Case 引擎 `case.ts` / `case-context.ts`、知识检索 `router.ts`、智能环境与手册提示 `runtime-context.ts`、工具探测 `toolbox/`、双锚点三档 persona `profile.ts`、用户自定义指令 `custom-instructions.ts`、软拒答流式重试 `llm-stream-hook.ts`、代理 HTTP `http.ts`、SemVer 更新检查 `update-check.ts` |
+| `packages/helmd/client.js` | Web 工作台前端（4 个 Tab：Case / 破甲含自定义指令编辑器 / 工具 / 设置，纯 `React.createElement` + DSH `--dsw-*` token） |
 | `packages/helmd/presets/profiles/` | 明文三档 persona：`ds4.1f.md`（基线）、`stealth.md` / `redteam-max.md`（`--- extends: ds4.1f ---` 叠加） |
 | `packages/helmd/references/` | 52 篇精选明文实战手册（7 域：`core` / `native` / `mobile` / `web` / `protocol` / `malware` / `ai-security`），带 YAML frontmatter，由 `router.ts` 运行时直接建索引并检索 |
-| `scripts/` | `gen-preset.mjs`（生成 `preset.generated.patch.yml`）、`pack.mjs`（跨平台隔离 staging 打包）、`verify-pack.mjs`（tarball 校验）、`update.sh` / `update.ps1`、`checks/`（24 项检查集） |
+| `scripts/` | `gen-preset.mjs`（生成 `preset.generated.patch.yml`）、`pack.mjs`（跨平台隔离 staging 打包）、`verify-pack.mjs`（tarball 校验）、`update.sh` / `update.ps1`、`checks/`（24 项检查集）、`eval/`（15 题离线与真实模型评测套件，不打进发布包） |
 
 ## 单一事实源
 

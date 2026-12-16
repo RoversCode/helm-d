@@ -28,9 +28,9 @@
 helm-d 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的插件，不修改宿主二进制，通过 Cordis 钩子提供四项聚焦能力：
 
 - **8 个开箱即用的编排工具**：首轮直接暴露全部工具（无首轮门禁墙），覆盖知识检索、Case 生命周期、完整证据保存、结论记录与本地专业工具探测。
-- **可恢复 Case 与完整证据链**：通过外部专业工具在宿主 shell 执行分析，用 `save_evidence` 完整落盘原文与 SHA-256，用 `record_finding` 校验 E 编号并导出原始 Markdown 报告与 SARIF 2.1.0。
-- **按需检索的 52 篇精选实战手册**：覆盖 `core` / `native` / `mobile` / `web` / `protocol` / `malware` / `ai-security`，中英文关键词直接检索，按需读取，不塞进 system prompt。
-- **三档 persona 热切换 + 可选流式拒答重试**：`ds4.1f` / `stealth` / `redteam-max` 明文管理，工作台一键热切换，下一次模型调用即生效；无 Star 弹窗与强制门禁。
+- **可恢复 Case 与防跑偏证据链**：通过外部专业工具在宿主 shell 执行分析，用 `save_evidence` 完整落盘原文与 SHA-256（大输出自动引导文件重定向直存），动态上下文持续锚定当前目标、证据与结论清单，并导出原始 Markdown 报告与 SARIF 2.1.0。
+- **零门禁智能提示与 52 篇精选实战手册**：覆盖 `core` / `native` / `mobile` / `web` / `protocol` / `malware` / `ai-security`；会话自动异步探测本机已装 CLI，命中高置信安全场景时仅提示 1–2 行手册索引（非安全对话零噪声），按需读取，不塞进 system prompt。
+- **双锚点三档 persona + 最高优先级自定义指令 + 软拒答重试**：`ds4.1f` / `stealth` / `redteam-max` 前后双锚点热切换，工作台支持持久化「自定义附加指令」实时生效；流式钩子支持 220 字符延迟/软拒答捕获与技术输出零延迟放行。
 
 ## 安装
 
@@ -66,7 +66,7 @@ search_references(query) / read_reference(path)
 点击 DSH 会话顶部 `helmd 工作台` 打开侧边栏（四个高频 Tab，按当前页按需拉取，无后台高频轮询风暴）：
 
 - **Case（默认首页）**：展示当前会话绑定的案件；未绑定时支持**一键绑定**磁盘上的历史 Case；已绑定时支持严重度/状态筛选、结论分诊（`verified` / `false_positive` / `candidate` / `fixed`）、**点击 `E-xxx` 在线预览证据原文**，以及一键下载原始 `.md` 报告与 `.sarif.json`。
-- **破甲（Profile）**：`ds4.1f`（默认）/ `stealth`（轻量只读优先）/ `redteam-max`（全链路交付）三档热切换，无需重启。
+- **破甲（Profile）**：`ds4.1f`（默认）/ `stealth`（轻量只读优先）/ `redteam-max`（全链路交付）三档热切换，内置**自定义附加指令（最高优先级）**编辑器与一键偏好标签，保存后零重启生效。
 - **工具（Tools）**：36 款主流跨平台安全 CLI 目录，探测本机 PATH 安装状态，按当前系统（macOS / Linux / Windows）显示对应安装命令并支持一键复制。
 - **设置（Settings）**：流式拒答自动重试开关（单一持久配置，重启不丢失）、拦截统计与近期日志、版本信息与按需更新检查（自动生成目标最新版本的卸载+安装命令）。
 

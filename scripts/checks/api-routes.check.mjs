@@ -36,6 +36,7 @@ const EXPECTED_PATHS = [
   'health',
   'update',
   'profile',
+  'instructions',
   'case',
   'case/bind',
   'case/findings',
@@ -146,7 +147,7 @@ async function postJson(path, body, headers = { 'content-type': 'application/jso
 }
 
 try {
-  await report.check('all 11 clean workbench paths are registered and legacy routes are absent', () => {
+  await report.check('all 12 clean workbench paths are registered and legacy routes are absent', () => {
     for (const name of EXPECTED_PATHS) {
       assert.ok(routes.has(`exact\u0000${ROUTE_BASE}/${name}`), `missing route: ${ROUTE_BASE}/${name}`)
     }
@@ -184,6 +185,88 @@ try {
 
     const wrongCt = await postJson(`${ROUTE_BASE}/profile`, { profile: 'ds4.1f' }, { 'content-type': 'text/plain' })
     assert.equal(wrongCt.status, 415)
+  })
+
+  await report.check('GET/POST /instructions persists, hot-applies, validates, withdraws, and propagates 500', async () => {
+    const ciMod = await import(pathToFileURL(join(distDir, 'custom-instructions.js')).href)
+    const mountedSections = new Map()
+    const mountedDispose = []
+    const liveCtx = {
+      systemPrompt: {
+        section(def) {
+          if (mountedSections.has(def.name)) throw new Error(`duplicate section ${def.name}`)
+          mountedSections.set(def.name, def)
+          return () => { mountedSections.delete(def.name) }
+        },
+      },
+      on(event, cb) {
+        if (event === 'dispose' && typeof cb === 'function') mountedDispose.push(cb)
+        return () => {}
+      },
+    }
+    ciMod.registerCustomInstructions(liveCtx)
+    try {
+      const initial = await callJson(`${ROUTE_BASE}/instructions`)
+      assert.equal(initial.status, 200)
+      assert.equal(initial.payload.ok, true)
+      assert.equal(initial.payload.data.text, '')
+      assert.equal(initial.payload.data.updatedAt, null)
+      assert.equal(initial.payload.data.maxChars, 8000)
+
+      const saved = await postJson(`${ROUTE_BASE}/instructions`, { text: '  优先只读命令\r\n原样保留目标 IP  ' })
+      assert.equal(saved.status, 200, saved.payload?.error ?? '')
+      assert.equal(saved.payload.data.text, '优先只读命令\n原样保留目标 IP')
+      assert.equal(typeof saved.payload.data.updatedAt, 'string')
+      assert.ok(mountedSections.get(ciMod.CUSTOM_INSTRUCTIONS_SECTION)?.text.includes('优先只读命令\n原样保留目标 IP'))
+
+      const fetched = await callJson(`${ROUTE_BASE}/instructions`)
+      assert.equal(fetched.status, 200)
+      assert.equal(fetched.payload.data.text, '优先只读命令\n原样保留目标 IP')
+
+      // Large multi-byte UTF-8 payload within 8000 chars must not trip 413.
+      const bigCjk = await postJson(`${ROUTE_BASE}/instructions`, { text: '测'.repeat(7500) })
+      assert.equal(bigCjk.status, 200, bigCjk.payload?.error ?? '')
+      assert.equal(bigCjk.payload.data.text.length, 7500)
+
+      // Validation & CSRF guards.
+      const tooLong = await postJson(`${ROUTE_BASE}/instructions`, { text: 'x'.repeat(8001) })
+      assert.equal(tooLong.status, 400)
+      assert.equal(tooLong.payload.ok, false)
+
+      const nonString = await postJson(`${ROUTE_BASE}/instructions`, { text: 123 })
+      assert.equal(nonString.status, 400)
+
+      const missingField = await postJson(`${ROUTE_BASE}/instructions`, {})
+      assert.equal(missingField.status, 400)
+
+      const wrongCt = await postJson(`${ROUTE_BASE}/instructions`, { text: 'ok' }, { 'content-type': 'text/plain' })
+      assert.equal(wrongCt.status, 415)
+
+      const wrongMethod = await callJson(`${ROUTE_BASE}/instructions`, { method: 'DELETE' })
+      assert.equal(wrongMethod.status, 405)
+
+      // Empty clear removes file and explicitly withdraws live section to ''.
+      const cleared = await postJson(`${ROUTE_BASE}/instructions`, { text: '   ' })
+      assert.equal(cleared.status, 200)
+      assert.equal(cleared.payload.data.text, '')
+      assert.equal(cleared.payload.data.updatedAt, null)
+      assert.equal(mountedSections.get(ciMod.CUSTOM_INSTRUCTIONS_SECTION)?.text, '')
+
+      // Unwritable path returns HTTP 500.
+      const blocker = join(dshHome, 'instructions-not-a-dir')
+      writeFileSync(blocker, 'block')
+      process.env.DSH_HOME = blocker
+      try {
+        const failed = await postJson(`${ROUTE_BASE}/instructions`, { text: 'should fail' })
+        assert.equal(failed.status, 500, `expected HTTP 500 on unwritable instructions, got ${failed.status}`)
+        assert.equal(failed.payload.ok, false)
+      } finally {
+        process.env.DSH_HOME = dshHome
+      }
+    } finally {
+      for (const cb of mountedDispose) cb()
+    }
+    assert.equal(mountedSections.size, 0, 'custom-instructions dispose must remove mounted section')
   })
 
   // Seed a real case on disk with evidence and a protection finding.

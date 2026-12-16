@@ -1,4 +1,4 @@
-// Helmd workbench HTTP API — clean 12-route surface mounted on DSH webServer.
+// Helmd workbench HTTP API — clean 14-route surface mounted on DSH webServer.
 //
 // JSON routes return `{ ok: true, data }` or `{ ok: false, error }`.
 // Report/SARIF export routes return raw downloadable files (not JSON envelopes).
@@ -16,6 +16,11 @@ import {
   updateFindingStatus,
   type FindingStatus,
 } from './case.js'
+import {
+  CUSTOM_INSTRUCTIONS_MAX_CHARS,
+  loadCustomInstructions,
+  saveCustomInstructions,
+} from './custom-instructions.js'
 import { listProfiles, loadProfile, switchProfile } from './profile.js'
 import { onContextDispose } from './seam.js'
 import { loadSettings, saveSettings } from './settings.js'
@@ -215,7 +220,28 @@ export function registerHelmdApi(ctx: any, opts: ApiRouteOptions): void {
     }
   })
 
-  // 5. Consolidated session-bound Case payload + recent disk cases
+  // 5 & 6. Operator custom instructions read + hot-save (max 8000 chars)
+  jsonRoute(`${ROUTE_BASE}/instructions`, async (req) => {
+    const method = requestMethod(req)
+    if (method === 'GET') {
+      return loadCustomInstructions()
+    }
+    if (method !== 'POST') {
+      throw new HttpError(405, 'GET or POST required')
+    }
+    requireJson(req)
+    // Allow up to 64 KiB JSON payload so 8000 multi-byte UTF-8 chars + escapes never trip 413.
+    const body = asRecord(await readJsonBody(req, 65536))
+    if (typeof body.text !== 'string') {
+      throw new HttpError(400, 'body must be JSON: {"text":"..."}')
+    }
+    if (body.text.replace(/\r\n/g, '\n').trim().length > CUSTOM_INSTRUCTIONS_MAX_CHARS) {
+      throw new HttpError(400, `custom instructions exceed ${CUSTOM_INSTRUCTIONS_MAX_CHARS} characters`)
+    }
+    return saveCustomInstructions(body.text)
+  })
+
+  // 7. Consolidated session-bound Case payload + recent disk cases
   jsonRoute(`${ROUTE_BASE}/case`, async (req) => {
     requireMethod(req, 'GET')
     const sessionId = queryParam(req, 'sessionId')

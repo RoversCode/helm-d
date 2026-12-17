@@ -28,7 +28,7 @@ import {
   type FindingSeverity,
   type FindingStatus,
 } from '../case.js'
-import { assertWithinRoot } from '../seam.js'
+import { assertWithinRoot, safeService } from '../seam.js'
 
 interface ExecLike {
   agent?: {
@@ -48,7 +48,17 @@ function sessionIdOf(exec?: ExecLike): string | undefined {
   return exec?.agent?.id ?? exec?.agent?.session?.id
 }
 
-function sessionWorkspace(exec?: ExecLike): string | undefined {
+function sessionWorkspace(ctx: unknown, exec?: ExecLike): string | undefined {
+  const session = exec?.agent?.session
+  if (session !== undefined && session !== null) {
+    const wd = safeService<{ get?: (s: unknown) => unknown }>(ctx, 'workingDirectory')
+    if (wd && typeof wd.get === 'function') {
+      try {
+        const dir = wd.get(session)
+        if (typeof dir === 'string' && dir.trim() !== '') return dir.trim()
+      } catch { /* fall back to legacy session header / agent fields */ }
+    }
+  }
   return exec?.agent?.session?.header?.cwd ?? exec?.agent?.cwd ?? exec?.agent?.workspace
 }
 
@@ -98,7 +108,7 @@ export function registerCaseTools(ctx: any): void {
       if (existing && existing.status === 'open') {
         return `A case is already bound to this session: ${existing.name} (${existing.dir}). Close it with end_case() first, or inspect it with case_status().`
       }
-      const root = sessionWorkspace(exec)
+      const root = sessionWorkspace(ctx, exec)
       try {
         const meta = await createCase({
           goal: args.goal?.trim() || 'unspecified',
@@ -135,7 +145,7 @@ export function registerCaseTools(ctx: any): void {
     output: { schema: { type: 'string' }, render: (_a: unknown, v: string) => [{ type: 'text', text: v }] },
     async execute(args: { name?: string }, exec?: ExecLike) {
       const sid = sessionIdOf(exec)
-      const root = sessionWorkspace(exec)
+      const root = sessionWorkspace(ctx, exec)
       let active = getBoundCase(sid)
 
       if (args.name?.trim()) {
@@ -214,7 +224,7 @@ export function registerCaseTools(ctx: any): void {
 
       let raw = args.content ?? ''
       if (!raw && args.file) {
-        const ws = sessionWorkspace(exec)
+        const ws = sessionWorkspace(ctx, exec)
         const workspace = ws ?? process.cwd()
         const allowedRoots = [...new Set([active.dir, workspace, tmpdir()])]
         let safePath: string

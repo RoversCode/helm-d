@@ -39,11 +39,11 @@ helm-d 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) �
 
 ```bash
 # Web CLI 版
-dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 dsh web
 
 # DeepSeek Harness Desktop 版（装完重启桌面客户端）
-dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 ```
 
 > 安装与更新请始终使用带 `vX.Y.Z` 的版本化 URL。`releases/latest/download/*` 是滚动地址，发版后会导致 pnpm lockfile sha512 失配（`ERR_PNPM_TARBALL_INTEGRITY`）。排障见 [安装故障排查](docs/install-troubleshooting.md)。
@@ -107,14 +107,14 @@ search_references(query) / read_reference(path)
 
 | 项 | 要求 |
 |---|---|
-| DSH | 兼容 `0.2.0-rc.1` – `0.2.2-rc.5`、`0.2.3-alpha.1` – `.4`、`0.3.0-alpha.1`、`0.3.0-rc.1` / **`0.3.0-rc.2`**（及 `0.3.0`）；内置 preset 基线为 `0.3.0-rc.2`（`dsh-tool-document`）并带跨版本工具自动守卫，已在隔离环境实测 `0.3.0-rc.2` 安装、冷启动、HTTP API、8 工具执行与 24/24 检查（真实浏览器渲染与真实模型会话未验证） |
-| Node | 插件 `>= 22.19.0`；DSH `0.3.0-rc.2` 声明 `^24.22.3 \|\| >= 26.13.1` |
+| DSH | 兼容 `0.2.0-rc.1` – `0.2.2-rc.5`、`0.2.3-alpha.1` – `.4`、`0.3.0-alpha.1` – **`0.3.0-rc.3`**（及 `0.3.0`）；内置 preset 基线对齐 `0.3.0-rc.3`（`dsh-tool-document`，`c218f397bd59`）并带跨版本工具自动守卫，已在隔离环境实测 `0.3.0-rc.3` 安装、冷启动、HTTP API、客户端组合包、NativeToolRegistry 8 工具挂载与 24/24 检查（真实浏览器交互与真实模型会话未验证） |
+| Node | 插件 `>= 22.19.0`；DSH `0.3.0-rc.3` 声明 `^24.22.3 \|\| >= 26.13.1` |
 | 平台 | macOS / Linux（`bash`）、Windows（`pwsh`） |
 
 ```bash
 # 更新：先卸载旧版，再安装目标版本（请替换为目标 Release tag；Desktop 版将 web 改为 desktop）
 dsh plugin --profile web remove @adwmc/helm-d
-dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 
 # 卸载
 dsh plugin --profile web remove @adwmc/helm-d
@@ -131,7 +131,7 @@ dsh plugin --profile web remove @adwmc/helm-d
 
 ## 上游渊源与致谢
 
-- **上游项目**：[ADWMC/helm-d](https://github.com/ADWMC/helm-d)（本仓库自上游 `v0.7.2` Fork 后独立开展精简重构、DSH `0.3.0-rc.2` 适配与指令遵循强化，保持包名 `@adwmc/helm-d` 以无缝兼容既有 DSH profile）。
+- **上游项目**：[ADWMC/helm-d](https://github.com/ADWMC/helm-d)（本仓库自上游 `v0.7.2` Fork 后独立开展精简重构、DSH `0.3.0-rc.3` 适配与指令遵循强化，保持包名 `@adwmc/helm-d` 以无缝兼容既有 DSH profile）。
 - **延伸致谢**：[ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge)。
 - 问题反馈：[GitHub Issues](https://github.com/RoversCode/helm-d/issues)
 

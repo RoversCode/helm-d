@@ -83,8 +83,8 @@ try {
 
   await report.check('symmetric tool-document / tool-office generation guards both rows from either source', () => {
     const v023a1 = manifest.hosts.find((h) => h.version === '0.2.3-alpha.1')
-    const v030rc2 = manifest.hosts.find((h) => h.version === '0.3.0-rc.2')
-    for (const text of [generated.get(v023a1.standard.sha256), generated.get(v030rc2.standard.sha256)]) {
+    const v030rc3 = manifest.hosts.find((h) => h.version === '0.3.0-rc.3')
+    for (const text of [generated.get(v023a1.standard.sha256), generated.get(v030rc3.standard.sha256)]) {
       assert.match(text, /- id: tool-document\n\s+name: '@deepseek-ai\/dsh-tool-document'\n\s+disabled: !!js /)
       assert.match(text, /- id: tool-office\n\s+name: '@deepseek-ai\/dsh-tool-office'\n\s+disabled: !!js /)
       assert.match(text, /- id: tool-cordis\n\s+name: '@deepseek-ai\/dsh-tool-cordis'\n\s+disabled: !!js /)
@@ -93,7 +93,7 @@ try {
     }
   })
 
-  await report.check('shipped preset.generated.patch.yml !!js guards evaluate accurately in real cordis-plugin-loader across 0.2.0 / 0.2.3-alpha.2 / 0.3.0-rc.2 hosts', async () => {
+  await report.check('shipped preset.generated.patch.yml !!js guards evaluate accurately in real cordis-plugin-loader across 0.2.0 / 0.2.3-alpha.2 / 0.3.0-rc.3 hosts', async () => {
     const pkgReq = createRequire(join(repoRoot, 'packages', 'helmd', 'package.json'))
     const cordisPath = pkgReq.resolve('@deepseek-ai/cordis')
     const cordisReq = createRequire(cordisPath)
@@ -135,8 +135,8 @@ try {
       return results
     }
 
-    // (a) 0.3.0-rc.2 hoisted layout: has time-context, tool-schedule, tool-cordis, tool-document; NO tool-office
-    const dir030 = join(home, 'host-030-rc2')
+    // (a) 0.3.0-rc.3 hoisted layout: has time-context, tool-schedule, tool-cordis, tool-document; NO tool-office
+    const dir030 = join(home, 'host-030-rc3')
     mkdirSync(dir030, { recursive: true })
     for (const p of ['@deepseek-ai/dsh-time-context', '@deepseek-ai/dsh-tool-schedule', '@deepseek-ai/dsh-tool-cordis', '@deepseek-ai/dsh-tool-document']) {
       writeStubPkg(dir030, p)

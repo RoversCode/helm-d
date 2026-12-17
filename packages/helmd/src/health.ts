@@ -106,7 +106,10 @@ function desktopAsarCandidates(): string[] {
   if (pinned) push(resolve(pinned))
 
   const exeDir = dirname(process.execPath ?? '')
-  if (exeDir !== '' && exeDir !== '.') push(join(exeDir, 'resources', 'app.asar'))
+  if (exeDir !== '' && exeDir !== '.') {
+    push(join(exeDir, 'resources', 'app.asar'))
+    push(join(exeDir, '..', 'Resources', 'app.asar'))
+  }
   const resourcesPath = (process as unknown as { resourcesPath?: unknown }).resourcesPath
   if (typeof resourcesPath === 'string' && resourcesPath !== '') push(join(resourcesPath, 'app.asar'))
 

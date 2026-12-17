@@ -133,6 +133,23 @@ function safeFilename(raw: string): string {
   return cleaned || 'case'
 }
 
+interface WebPeerLike {
+  principal?: { kind?: unknown } | null
+}
+
+/**
+ * Enforce DSH 0.3.x owner-only boundary when the host webServer supplies an
+ * authenticated peer object (e.g. LiveShare / remote guests carry non-owner
+ * principals). Remains transparent when `peer` is omitted (dsh 0.2.x / mocks).
+ */
+function isNonOwnerPeer(peer: unknown): boolean {
+  if (peer === undefined || peer === null) return false
+  if (typeof peer !== 'object') return true
+  const principal = (peer as WebPeerLike).principal
+  if (principal === undefined || principal === null) return false
+  return principal.kind !== 'owner'
+}
+
 export function registerHelmdApi(ctx: any, opts: ApiRouteOptions): void {
   const webServer = ctx?.webServer
   if (typeof webServer?.register !== 'function') return
@@ -140,11 +157,20 @@ export function registerHelmdApi(ctx: any, opts: ApiRouteOptions): void {
   const seen = new Set<string>()
   const disposers: Array<() => void> = []
 
-  function registerExact(path: string, handler: (req: any, res: any) => Promise<void>): void {
+  function registerExact(path: string, handler: (req: any, res: any, peer?: unknown) => Promise<void>): void {
     const routeKey = `exact\u0000${path}`
     if (seen.has(routeKey)) return
     seen.add(routeKey)
-    const dispose = webServer.register({ kind: 'exact', path, handler })
+    const guarded = async (req: any, res: any, peer?: unknown): Promise<void> => {
+      if (isNonOwnerPeer(peer)) {
+        res.setHeader('content-type', 'application/json; charset=utf-8')
+        res.statusCode = 403
+        res.end(JSON.stringify({ ok: false, error: 'owner access required' }))
+        return
+      }
+      await handler(req, res, peer)
+    }
+    const dispose = webServer.register({ kind: 'exact', auth: 'required', path, handler: guarded })
     if (typeof dispose === 'function') disposers.push(dispose)
   }
 

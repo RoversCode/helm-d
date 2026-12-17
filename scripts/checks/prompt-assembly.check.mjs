@@ -76,7 +76,7 @@ await report.check('literalSection replaces in place and withdraws with empty st
   assert.equal(withdrawn.sections[0].text, '')
 })
 
-await report.check('stripHarnessPersona strips 0.3.0-rc.2 boilerplate and dotted model names while preserving substance', () => {
+await report.check('stripHarnessPersona strips 0.3.0-rc.3 boilerplate and dotted model names while preserving substance', () => {
   const stripped = stripHarnessPersona('You are DeepSeek Harness, an AI coding assistant.\nKeep this technical line.')
   assert.ok(stripped.includes('Keep this technical line.'))
   assert.equal(stripped.includes('DeepSeek Harness'), false)

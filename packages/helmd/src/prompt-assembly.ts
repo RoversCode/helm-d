@@ -54,7 +54,7 @@ export function literalSection(assembly: AssemblyLike, name: string, order: numb
  * the operator persona stays unambiguous while leaving plan-mode, compaction,
  * and tool guidance intact.
  *
- * Verified against DSH 0.3.0-rc.2 defaults:
+ * Verified against DSH 0.3.0-rc.3 defaults:
  * - `dsh-system-prompt`: `You are an AI agent powered by DeepSeek Harness.`
  * - `dsh-web-app` / `standard` / `ptc` / `cordis` / `dsh-headless` / `dsh-acp-app` / `dsh-sdk-app`:
  *   `You are a coding agent powered by the {{model}} model.`
@@ -93,7 +93,7 @@ const SANITIZE_INSTALLED = new WeakSet<object>()
  *
  * For `harness:identity`, emitting empty literal text (`text: '', interpolate: false`)
  * avoids admission on fresh sessions and explicitly withdraws it on resumed/switched
- * sessions under DSH 0.3.0-rc.2 admission semantics.
+ * sessions under DSH 0.3.0-rc.3 admission semantics.
  */
 export function sanitizeAssembly(assembled: AssemblyLike): AssemblyLike {
   const sections = Array.isArray(assembled.sections)

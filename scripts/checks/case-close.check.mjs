@@ -148,6 +148,62 @@ try {
       { name: 'sample-2.exe', sha256: shaB },
     ])
   })
+
+  await report.check('DSH 0.3.x workingDirectory projection takes precedence over missing/stale session.header.cwd', async () => {
+    const dynamicWs = join(home, 'dynamic-workspace')
+    const fallbackWs = join(home, 'fallback-workspace')
+    mkdirSync(dynamicWs, { recursive: true })
+    mkdirSync(fallbackWs, { recursive: true })
+    const localArtifact = join(dynamicWs, 'trace.log')
+    writeFileSync(localArtifact, 'frida hook output line 1\n', 'utf8')
+
+    let activeDir = dynamicWs
+    let shouldThrow = false
+    const wdTools = []
+    const wdCtx = new Proxy({}, {
+      get(target, prop) {
+        if (prop === 'tools') {
+          target.tools ??= { register: (def) => { if (def?.name) wdTools.push(def) } }
+          return target.tools
+        }
+        if (prop === 'on') return () => () => {}
+        if (prop === 'get') {
+          return (name) => name === 'workingDirectory'
+            ? {
+                get() {
+                  if (shouldThrow) throw new Error('untracked mock session')
+                  return activeDir
+                },
+              }
+            : undefined
+        }
+        if (typeof prop === 'string') return target[prop]
+        return undefined
+      },
+      set() { return true },
+    })
+
+    apply(wdCtx)
+    const WT = Object.fromEntries(wdTools.map((def) => [def.name, def]))
+
+    // Blank DSH 0.3.0-rc.3 session: session.header.cwd is undefined, workingDirectory supplies activeDir.
+    const blankSession = { agent: { id: 'sess-wd-proj', session: { id: 'sess-wd-proj', header: {} } } }
+    const opened = await WT.begin_case.execute({ goal: 'dynamic wd case', name: 'wd-proj-case' }, blankSession)
+    assert.match(opened, /Case opened:/)
+    assert.ok(opened.includes(join(dynamicWs, 'helmd-cases')), `expected case under dynamicWs, got: ${opened}`)
+
+    // save_evidence(file=...) resolves relative to the dynamic workspace, not process.cwd().
+    const ev = await WT.save_evidence.execute({ label: 'trace', file: 'trace.log', cmd: 'frida' }, blankSession)
+    assert.match(ev, /\[evidence: E-001 saved/)
+
+    // Closing unbinds; when workingDirectory.get() throws, falls back to session.header.cwd cleanly.
+    await WT.end_case.execute({ summary: 'done', outcome: 'completed' }, blankSession)
+    shouldThrow = true
+    const fallbackSession = { agent: { id: 'sess-wd-fallback', session: { id: 'sess-wd-fallback', header: { cwd: fallbackWs } } } }
+    const openedFallback = await WT.begin_case.execute({ goal: 'fallback wd case', name: 'wd-fallback-case' }, fallbackSession)
+    assert.ok(openedFallback.includes(join(fallbackWs, 'helmd-cases')), `expected fallbackWs, got: ${openedFallback}`)
+    await WT.end_case.execute({ summary: 'done', outcome: 'completed' }, fallbackSession)
+  })
 } finally {
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k]

@@ -10,6 +10,16 @@
 > - `v0.1.4` 从未创建（tag / release / 本日志均无），版本线从 0.1.3 直接到 0.1.5。
 > - 2026-11-02 仓库公开历史被压平为单个"初始提交（历史归档）"提交，0.5.2 及更早的 tag 均指向该提交；这些版本的条目日期取自原私有历史，**不可再经 git 核验**，以 GitHub Releases 页面的 `published_at` 为准。
 
+## [0.8.1] — 2026-12-17（DSH 0.3.0-rc.3 适配与工作区投影/鉴权加固）
+
+### 新版 DSH 兼容（0.3.0-rc.3）
+
+- **全面适配 DeepSeek Harness `0.3.0-rc.3`**：
+  - `src/tools/caseflow.ts` 新增对 `0.3.0-rc.3` `workingDirectory` 投影服务（`ctx.workingDirectory.get(session)`）的优先读取，修复空白新会话（`session.header.cwd` 为空）或会话中途切换工作区（`workspace-root/change`）后 `begin_case` / `case_status` / `save_evidence` 误落回进程默认目录的问题，并在旧版宿主或模拟会话下自动回退至 `session.header.cwd` / `agent.cwd`。
+  - `src/api-routes.ts` 显式声明 `auth: 'required'` 并校验 `0.3.0-rc.3` `webServer` 传入的 `peer.principal.kind === 'owner'`，阻止 LiveShare / 远端非 owner 访客访问 `/api/helmd/*`（返回 HTTP 403），同时保持 `0.2.x` 与无 `peer` 场景完全兼容。
+  - `src/health.ts` 与 `scripts/gen-preset.mjs` 在 macOS 桌面端自定位候选中补充 `../Resources/app.asar`，适配自定义路径安装的 macOS `.app` 客户端。
+  - 更新 `dsh-host-manifest.json`（登记 `0.3.0-rc.3`、`cordis@4.2.1`、`schemastery@3.20.1`、`standard@c218f397bd59` 与前端 token 摘要）、`dsh-ui-tokens.json` 及 `peer-range` / `preset-cross-host` / `api-routes` / `case-close` 回归检查。
+
 ## [0.8.0] — 2026-12-16（Fork 独立维护首版 · 架构精简 · DSH 0.3.0-rc.2 适配 · 指令遵循强化）
 
 > 本版本为基于上游 [ADWMC/helm-d](https://github.com/ADWMC/helm-d) `v0.7.2` 二次开发的首个独立维护版本；保留包名 `@adwmc/helm-d` 与 AGPL-3.0-or-later 许可，新增 GitHub Actions 自动打包发版工作流，并将更新源与文档切换至 `RoversCode/helm-d`。

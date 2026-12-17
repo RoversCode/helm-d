@@ -176,7 +176,10 @@ function desktopAsarCandidates() {
   // build, …) matches none of the default locations, and the host that loads
   // this plugin IS the packaged binary beside its own resources/app.asar.
   const exeDir = dirname(process.execPath ?? '')
-  if (exeDir !== '' && exeDir !== '.') push(join(exeDir, 'resources', 'app.asar'))
+  if (exeDir !== '' && exeDir !== '.') {
+    push(join(exeDir, 'resources', 'app.asar'))
+    push(join(exeDir, '..', 'Resources', 'app.asar'))
+  }
   const resourcesPath = process.resourcesPath
   if (typeof resourcesPath === 'string' && resourcesPath !== '') push(join(resourcesPath, 'app.asar'))
   const app = process.platform === 'win32' ? 'DeepSeek Harness' : 'DeepSeek Harness'
@@ -369,7 +372,7 @@ function rewriteEntryHeader(header, meta) {
 
 // ── cross-host availability guards ─────────────────────────────────────────
 // Host-version-specific platform plugins that exist on only a subset of the
-// supported dsh interval (0.2.0-rc.1 .. 0.3.0-rc.2+). Guarding them with a
+// supported dsh interval (0.2.0-rc.1 .. 0.3.0-rc.3+). Guarding them with a
 // `disabled: !!js` expression lets Cordis skip absent plugins BEFORE import()
 // instead of failing mountPreset() on older or newer hosts.
 const GUARDED_HOST_PLUGINS = new Map([

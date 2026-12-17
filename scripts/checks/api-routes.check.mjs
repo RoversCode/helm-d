@@ -97,7 +97,7 @@ const healthMod = await import(pathToFileURL(entry).href)
 const { apply } = healthMod
 apply(makeContext([]))
 
-async function requestRaw(path, req = {}) {
+async function requestRaw(path, req = {}, peer = undefined) {
   const route = routes.get(`exact\u0000${path}`)
   assert.ok(route, `route ${path} was not registered`)
   const headers = {}
@@ -108,12 +108,12 @@ async function requestRaw(path, req = {}) {
     setHeader(k, v) { headers[String(k).toLowerCase()] = String(v) },
     end(chunk) { this.body = String(chunk ?? '') },
   }
-  await route.handler(req, res)
+  await route.handler(req, res, peer)
   return { status: res.statusCode, headers, body: res.body }
 }
 
-async function callJson(path, req = {}) {
-  const res = await requestRaw(path, req)
+async function callJson(path, req = {}, peer = undefined) {
+  const res = await requestRaw(path, req, peer)
   return { status: res.status, headers: res.headers, payload: JSON.parse(res.body) }
 }
 
@@ -428,6 +428,31 @@ try {
       assert.equal(failed.payload.ok, false)
     } finally {
       process.env.DSH_HOME = dshHome
+    }
+  })
+
+  await report.check('routes require auth and reject non-owner DSH 0.3.x peers with HTTP 403', async () => {
+    for (const rel of EXPECTED_PATHS) {
+      const route = routes.get(`exact\u0000${ROUTE_BASE}/${rel}`)
+      assert.equal(route?.auth, 'required', `${rel} must declare auth: "required"`)
+    }
+
+    // Owner peer succeeds on both JSON and raw export routes.
+    const ownerPeer = { principal: { kind: 'owner' } }
+    const ownerHealth = await callJson(`${ROUTE_BASE}/health`, { method: 'GET' }, ownerPeer)
+    assert.equal(ownerHealth.status, 200)
+    assert.equal(ownerHealth.payload.ok, true)
+
+    // Non-owner / remote guest / malformed peers are rejected with HTTP 403 on JSON and raw routes.
+    for (const badPeer of [{ principal: { kind: 'guest' } }, { principal: {} }, 'invalid-peer']) {
+      const deniedJson = await callJson(`${ROUTE_BASE}/health`, { method: 'GET' }, badPeer)
+      assert.equal(deniedJson.status, 403)
+      assert.equal(deniedJson.payload.ok, false)
+      assert.match(deniedJson.payload.error, /owner access required/i)
+
+      const deniedRaw = await requestRaw(`${ROUTE_BASE}/case/report`, { method: 'GET' }, badPeer)
+      assert.equal(deniedRaw.status, 403)
+      assert.equal(JSON.parse(deniedRaw.body).ok, false)
     }
   })
 

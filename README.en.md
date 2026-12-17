@@ -20,7 +20,7 @@
 
 </div>
 
-> **Upstream attribution**: Forked from [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (`v0.7.2`) for radical streamlining, DeepSeek Harness `0.3.0-rc.2` support, and ongoing independent maintenance, preserving the original [AGPL-3.0-or-later](LICENSE) license and upstream copyright notice.
+> **Upstream attribution**: Forked from [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (`v0.7.2`) for radical streamlining, DeepSeek Harness `0.3.0-rc.3` support, and ongoing independent maintenance, preserving the original [AGPL-3.0-or-later](LICENSE) license and upstream copyright notice.
 >
 > **Authorized use only**: Full legal terms in [DISCLAIMER.en.md](DISCLAIMER.en.md).
 
@@ -39,11 +39,11 @@ helm-d is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 
 ```bash
 # Web CLI profile
-dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 dsh web
 
 # DeepSeek Harness Desktop profile (restart Desktop app afterward)
-dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile desktop add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 ```
 
 > Always use a versioned `vX.Y.Z` URL. `releases/latest/download/*` is rolling and breaks pnpm lockfile sha512 integrity on subsequent releases (`ERR_PNPM_TARBALL_INTEGRITY`). See [install troubleshooting](docs/install-troubleshooting.md).
@@ -107,14 +107,14 @@ All three live as plaintext Markdown in the repository; switching disposes and r
 
 | Item | Requirement |
 |---|---|
-| DSH | `0.2.0-rc.1` – `0.2.2-rc.5`, `0.2.3-alpha.1` – `.4`, `0.3.0-alpha.1`, `0.3.0-rc.1` / **`0.3.0-rc.2`** (and `0.3.0`); bundled preset targets `0.3.0-rc.2` (`dsh-tool-document`) with cross-host tool guards, verified in an isolated `0.3.0-rc.2` install with cold start, HTTP APIs, all 8 tools, and 24/24 checks (live browser rendering and real-model sessions unverified) |
-| Node | Plugin `>= 22.19.0`; DSH `0.3.0-rc.2` declares `^24.22.3 \|\| >= 26.13.1` |
+| DSH | `0.2.0-rc.1` – `0.2.2-rc.5`, `0.2.3-alpha.1` – `.4`, `0.3.0-alpha.1` – **`0.3.0-rc.3`** (and `0.3.0`); bundled preset matches `0.3.0-rc.3` (`dsh-tool-document`, `c218f397bd59`) with cross-host tool guards, verified in an isolated `0.3.0-rc.3` install with cold start, HTTP APIs, client combo bundle, `NativeToolRegistry` 8-tool mount, and 24/24 checks (live browser interaction and real-model sessions unverified) |
+| Node | Plugin `>= 22.19.0`; DSH `0.3.0-rc.3` declares `^24.22.3 \|\| >= 26.13.1` |
 | Platforms | macOS / Linux (`bash`), Windows (`pwsh`) |
 
 ```bash
 # Update: remove first, then install the target version tag (use --profile desktop for Desktop app)
 dsh plugin --profile web remove @adwmc/helm-d
-dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.0/helm-d.tgz
+dsh plugin --profile web add https://github.com/RoversCode/helm-d/releases/download/v0.8.1/helm-d.tgz
 
 # Uninstall
 dsh plugin --profile web remove @adwmc/helm-d
@@ -131,7 +131,7 @@ dsh plugin --profile web remove @adwmc/helm-d
 
 ## Upstream & Acknowledgements
 
-- **Upstream origin**: [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (forked from `v0.7.2` for ongoing independent refactoring, DSH `0.3.0-rc.2` support, and instruction-obedience upgrades; package name `@adwmc/helm-d` is kept for seamless drop-in compatibility with existing DSH profiles).
+- **Upstream origin**: [ADWMC/helm-d](https://github.com/ADWMC/helm-d) (forked from `v0.7.2` for ongoing independent refactoring, DSH `0.3.0-rc.3` support, and instruction-obedience upgrades; package name `@adwmc/helm-d` is kept for seamless drop-in compatibility with existing DSH profiles).
 - **Further acknowledgements**: [ADWMC/helm-x](https://github.com/ADWMC/helm-x) · [yynxxxxx/Codex-X](https://github.com/yynxxxxx/Codex-X) · [dsh-purge](https://github.com/YuJunZhiXue/dsh-purge).
 - Issues: [GitHub Issues](https://github.com/RoversCode/helm-d/issues)
 

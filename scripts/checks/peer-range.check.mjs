@@ -1,5 +1,5 @@
 // Subject: the plugin's peer ranges must admit every published dsh host in the
-// supported hosts through 0.2.2-rc.5, 0.2.3-alpha.1..4, 0.3.0-alpha.1..0.3.0-rc.2
+// supported hosts through 0.2.2-rc.5, 0.2.3-alpha.1..4, 0.3.0-alpha.1..0.3.0-rc.3
 // (and 0.3.0 GA) — under BOTH semver semantics:
 // node-semver's default refuses a prerelease unless a comparator shares its
 // [major,minor,patch] tuple, so a range that merely looks broad can still reject
@@ -75,11 +75,11 @@ await report.check('versions beyond the interval stay excluded under both semant
   }
 })
 
-await report.check('newer host standards (0.2.3-alpha.1..0.3.0-rc.2) are sourced from published bytes and have distinct fingerprints', () => {
+await report.check('newer host standards (0.2.3-alpha.1..0.3.0-rc.3) are sourced from published bytes and have distinct fingerprints', () => {
   const newer = manifest.hosts.filter((host) => host.version.startsWith('0.2.3-alpha.') || host.version.startsWith('0.3.0-'))
   assert.deepEqual(
     newer.map((host) => host.version),
-    ['0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2'],
+    ['0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3'],
   )
   for (const host of newer) {
     const text = readFileSync(join(import.meta.dirname, 'fixtures', host.standard.fixture), 'utf8').replace(/\r\n/g, '\n')
@@ -87,13 +87,13 @@ await report.check('newer host standards (0.2.3-alpha.1..0.3.0-rc.2) are sourced
   }
   const v022 = manifest.hosts.find((host) => host.version === '0.2.2-rc.5')
   const v023a2 = manifest.hosts.find((host) => host.version === '0.2.3-alpha.2')
-  const v030rc2 = manifest.hosts.find((host) => host.version === '0.3.0-rc.2')
+  const v030rc3 = manifest.hosts.find((host) => host.version === '0.3.0-rc.3')
   assert.notEqual(v023a2.standard.sha256, v022.standard.sha256)
-  assert.notEqual(v030rc2.standard.sha256, v023a2.standard.sha256)
-  assert.notEqual(v030rc2.standard.sha256, v022.standard.sha256)
-  const rc2Text = readFileSync(join(import.meta.dirname, 'fixtures', v030rc2.standard.fixture), 'utf8')
-  assert.match(rc2Text, /@deepseek-ai\/dsh-tool-document/, '0.3.0-rc.2 standard must use dsh-tool-document')
-  assert.doesNotMatch(rc2Text, /@deepseek-ai\/dsh-tool-office/, '0.3.0-rc.2 standard must not reference removed dsh-tool-office')
+  assert.notEqual(v030rc3.standard.sha256, v023a2.standard.sha256)
+  assert.notEqual(v030rc3.standard.sha256, v022.standard.sha256)
+  const rc3Text = readFileSync(join(import.meta.dirname, 'fixtures', v030rc3.standard.fixture), 'utf8')
+  assert.match(rc3Text, /@deepseek-ai\/dsh-tool-document/, '0.3.0-rc.3 standard must use dsh-tool-document')
+  assert.doesNotMatch(rc3Text, /@deepseek-ai\/dsh-tool-office/, '0.3.0-rc.3 standard must not reference removed dsh-tool-office')
 })
 
 await report.check('devDependencies mirror the peer ranges', () => {
